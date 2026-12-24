@@ -47,9 +47,10 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Android Release Signing (never commit production keys!)
+# Android Release Signing & local APK binaries (never commit keys or APKs!)
 *.jks
 *.keystore
+*.apk
 android/key.properties
 
 # Local Worker secrets & Wrangler cache
