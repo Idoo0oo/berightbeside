@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <script>
+    window.__kabarBootStart = performance.now();
+  </script>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="brb! (BeRightBeside). Kirim kabar ke pasangan sekali ketuk, biar sibuk nggak bikin cemas.">
+
+  <!-- OpenGraph & Social Share Preview -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://berightbeside.web.app/">
+  <meta property="og:title" content="brb! — BeRightBeside">
+  <meta property="og:description" content="Kirim kabar ke pasangan sekali ketuk, atau kasih tahu lagi sibuk sampai jam berapa. Gratis, tanpa iklan.">
+  <meta property="og:image" content="https://berightbeside.web.app/icons/Icon-512.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="brb! — BeRightBeside">
+  <meta name="twitter:description" content="Kirim kabar ke pasangan sekali ketuk. Gratis, tanpa iklan.">
+  <meta name="twitter:image" content="https://berightbeside.web.app/icons/Icon-512.png">
+
+  <!-- Theme colors for Light (Warm Cream Paper) & Dark (Warm Espresso) -->
+  <meta name="theme-color" content="#FAF6EE" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1B1614" media="(prefers-color-scheme: dark)">
+
+  <!-- iOS Safari PWA standalone meta tags -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="brb!">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <link rel="icon" type="image/png" href="favicon.png">
+  <title>brb! — BeRightBeside</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    :root {
+      --bg: #FAF6EE;
+      --ink: #2C221E;
+      --muted: #6E5E55;
+      --accent: #D96B52;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1B1614;
+        --ink: #F5EDE4;
+        --muted: #B5A69B;
+        --accent: #E48068;
+      }
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overscroll-behavior-y: none;
+    }
+    #kabar-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background-color: var(--bg);
+      z-index: 9999;
+      transition: opacity 220ms ease-out;
+    }
+    #kabar-splash.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .splash-logo {
+      width: 148px;
+      height: auto;
+      object-fit: contain;
+    }
+    .splash-brand {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      color: var(--ink);
+    }
+    .splash-sub {
+      font-size: 13px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div id="kabar-splash" role="status" aria-label="Memuat brb! BeRightBeside">
+    <picture>
+      <source srcset="icons/brb_logo_dark.png" media="(prefers-color-scheme: dark)">
+      <img class="splash-logo" src="icons/brb_logo_light.png" alt="BRB! BeRightBeside">
+    </picture>
+    <div class="splash-brand">BeRightBeside!</div>
+    <div id="kabar-splash-sub" class="splash-sub">Bentar ya, lagi nyiapin...</div>
+  </div>
+  <script>
+    var splashFallbackTimer = setTimeout(function () {
+      var sub = document.getElementById('kabar-splash-sub');
+      if (sub) {
+        sub.textContent = 'Agak lambat memuat? Coba cek sinyal atau muat ulang ya.';
+      }
+    }, 12000);
+    window.addEventListener('flutter-first-frame', function () {
+      clearTimeout(splashFallbackTimer);
+      var splash = document.getElementById('kabar-splash');
+      if (splash) {
+        splash.classList.add('hidden');
+        setTimeout(function () { splash.remove(); }, 260);
+      }
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

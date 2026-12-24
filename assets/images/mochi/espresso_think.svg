@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
+
+    <path d="M 77 88 C 76 66, 104 66, 103 88 Z" transform="rotate(-4 90 82)" fill="#E48068" stroke="#241A16" stroke-width="5" stroke-linejoin="round"/>
+    <!-- Loaf body -->
+    <path d="M 42 118 L 40 94 C 40 86, 54 86, 64 100 C 80 94, 104 94, 118 100 C 128 86, 140 86, 140 94 L 138 118
+             C 156 128, 156 154, 136 156 L 48 156 C 28 154, 28 128, 42 118 Z"
+          fill="#4A3A33" stroke="#241A16" stroke-width="5.5" stroke-linejoin="round"/>
+    <circle cx="72" cy="128" r="4.8" fill="#FFF5E8"/>
+    <circle cx="108" cy="128" r="4.8" fill="#FFF5E8"/>
+    <path d="M 83 130 Q 86 135 90 130 Q 94 135 97 130" stroke="#FFF5E8" stroke-width="4" stroke-linecap="round"/>
+    <ellipse cx="58" cy="136" rx="7" ry="4" fill="#E59488"/>
+    <ellipse cx="122" cy="136" rx="7" ry="4" fill="#E59488"/>
+    <!-- Thought bubble -->
+    <circle cx="136" cy="84" r="5" fill="#FFFDF9" stroke="#241A16" stroke-width="4"/>
+    <ellipse cx="154" cy="56" rx="24" ry="16" fill="#FFFDF9" stroke="#241A16" stroke-width="4.5"/>
+    <circle cx="144" cy="56" r="2.8" fill="#241A16"/>
+    <circle cx="154" cy="56" r="2.8" fill="#241A16"/>
+    <circle cx="164" cy="56" r="2.8" fill="#241A16"/>
+  
+</svg>

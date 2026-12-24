@@ -1,0 +1,116 @@
+---
+import { Image } from "astro:assets";
+import fotoKamera from "./assets/meme-pfp-30.png";
+---
+
+<section id="fitur" class="hairline-t mx-auto max-w-5xl px-5 py-16 md:py-24">
+  <div class="max-w-xl">
+    <h2 class="font-display text-3xl font-semibold tracking-tight text-(--ink-primary) sm:text-4xl">
+      Dibuat buat hal yang paling sering kejadian.
+    </h2>
+    <p class="mt-3 text-base leading-relaxed text-(--ink-muted)">
+      Nggak ada feed ramai atau fitur ribet. Cuma alat singkat biar kalian berdua sama-sama tenang pas lagi sibuk.
+    </p>
+  </div>
+
+  <div class="hairline-t mt-12 grid items-center gap-8 pt-10 md:grid-cols-12 md:gap-12">
+    <div class="md:col-span-6">
+      <h3 class="font-display text-2xl font-semibold text-(--ink-primary)">
+        Sekali ketuk, atau atur sampai jam berapa
+      </h3>
+      <p class="mt-3 text-sm leading-relaxed text-(--ink-muted) sm:text-base">
+        Lagi makan, di jalan, atau cuma mau bilang masih idup, tinggal ketuk satu tombol. Kalau lagi fokus kerja, pasang perkiraan jam selesai plus catatan singkat 1 baris.
+      </p>
+      <p class="mt-2.5 text-sm leading-relaxed text-(--ink-muted) sm:text-base">
+        Kalau waktunya lewat, kamu bisa perpanjang 30 menit atau bilang udah aman langsung dari notifikasi.
+      </p>
+    </div>
+    <div class="md:col-span-6">
+      <div class="rounded-2xl border border-(--border-ink) bg-(--bg-elevated) p-5">
+        <div class="flex flex-wrap gap-2">
+          <span class="rounded-xl border border-(--border-ink) bg-(--bg-paper) px-3.5 py-2 text-xs font-bold">Masih idup</span>
+          <span class="rounded-xl border border-(--border-ink) bg-(--bg-paper) px-3.5 py-2 text-xs font-bold">Lagi makan</span>
+          <span class="rounded-xl border border-(--border-ink) bg-(--bg-paper) px-3.5 py-2 text-xs font-bold">Lagi jalan</span>
+          <span class="rounded-xl border border-(--accent-blush) bg-(--accent-blush)/25 px-3.5 py-2 text-xs font-bold">Kepikiran kamu</span>
+        </div>
+        <div class="hairline-t mt-4 flex items-center justify-between pt-4">
+          <div>
+            <p class="text-sm font-bold text-(--ink-primary)">Lagi sibuk dulu · Fokus kerja</p>
+            <p class="text-xs text-(--ink-muted)">"Baterai tinggal 10%"</p>
+          </div>
+          <span class="font-mono-stamp rounded-lg bg-(--accent-terracotta)/15 px-2.5 py-1 text-xs font-semibold text-(--accent-terracotta)">
+            s/d 17:00
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hairline-t mt-12 grid items-center gap-8 pt-10 md:grid-cols-12 md:gap-12">
+    <div class="order-2 md:order-1 md:col-span-6">
+      <div class="mx-auto max-w-xs rounded-2xl border border-(--border-ink) bg-(--bg-elevated) p-3.5 pb-5">
+        <div class="aspect-square overflow-hidden rounded-xl">
+          <Image
+            src={fotoKamera}
+            alt="Foto yang diambil langsung dari kamera di dalam aplikasi"
+            width={640}
+            height={640}
+            class="h-full w-full object-cover"
+            loading="lazy"
+          />
+        </div>
+        <div class="mt-3 flex items-center justify-between px-1">
+          <p class="text-sm font-semibold text-(--ink-primary)">"Lagi nyantai nih"</p>
+          <span class="font-mono-stamp text-[11px] text-(--ink-muted)">15:10</span>
+        </div>
+      </div>
+    </div>
+    <div class="order-1 md:order-2 md:col-span-6">
+      <h3 class="font-display text-2xl font-semibold text-(--ink-primary)">
+        Kirim foto apa adanya dari kamera
+      </h3>
+      <p class="mt-3 text-sm leading-relaxed text-(--ink-muted) sm:text-base">
+        Nggak bisa ambil dari galeri. Jepret momen saat itu juga, tambah caption singkat, lalu langsung muncul di kartu pasangan dan galeri privat kalian berdua.
+      </p>
+      <p class="mt-2.5 text-sm leading-relaxed text-(--ink-muted) sm:text-base">
+        Foto disimpan privat dan cuma bisa dibuka oleh kamu dan pasangan yang terhubung.
+      </p>
+    </div>
+  </div>
+
+  <div class="hairline-t mt-12 grid items-center gap-8 pt-10 md:grid-cols-12 md:gap-12">
+    <div class="md:col-span-6">
+      <h3 class="font-display text-2xl font-semibold text-(--ink-primary)">
+        Pengingat yang tahu jam tidur
+      </h3>
+      <p class="mt-3 text-sm leading-relaxed text-(--ink-muted) sm:text-base">
+        Kalau lupa ngabarin terlalu lama, brb! bantu ngingetin tanpa terasa menagih. Pengingat otomatis diam saat jam tidur atau saat kamu nyalakan mode istirahat sementara.
+      </p>
+      <p class="mt-2.5 text-sm leading-relaxed text-(--ink-muted) sm:text-base">
+        Pasangan juga bisa balas Oke, Semangat, atau Kangen sekali ketuk, atau pakai tombol Sapa dia yang punya konfirmasi biar nggak kepencet.
+      </p>
+    </div>
+    <div class="md:col-span-6">
+      <div class="rounded-2xl border border-(--border-ink) bg-(--bg-elevated) p-5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold text-(--ink-primary)">Jam tidur</span>
+          <span class="font-mono-stamp text-(--ink-muted)">23:00 — 07:30</span>
+        </div>
+        <div class="hairline-t my-3.5"></div>
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold text-(--ink-primary)">Intensitas pengingat</span>
+          <div class="flex gap-1.5">
+            <span class="rounded-lg border border-(--border-ink) px-2 py-1 font-semibold text-(--ink-muted)">Santai</span>
+            <span class="rounded-lg border border-(--accent-sage) bg-(--accent-sage)/15 px-2 py-1 font-semibold text-(--ink-primary)">Normal</span>
+            <span class="rounded-lg border border-(--border-ink) px-2 py-1 font-semibold text-(--ink-muted)">Tegas</span>
+          </div>
+        </div>
+        <div class="hairline-t my-3.5"></div>
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold text-(--ink-primary)">Balas cepat</span>
+          <span class="font-semibold text-(--ink-muted)">Oke · Semangat · Kangen</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

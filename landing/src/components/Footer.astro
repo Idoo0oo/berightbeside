@@ -1,0 +1,52 @@
+---
+import { BRB_LINKS } from '../config/links';
+---
+
+<footer class="hairline-t">
+  <div class="mx-auto flex max-w-5xl flex-col gap-5 px-5 py-8 sm:flex-row sm:items-center sm:justify-between">
+    <div class="flex items-center gap-2.5">
+      <img
+        src="/images/brb_logo_light.png"
+        alt="brb!"
+        class="logo-light h-5 w-auto object-contain"
+        width="54"
+        height="20"
+      />
+      <img
+        src="/images/brb_logo_dark.png"
+        alt="brb!"
+        class="logo-dark h-5 w-auto object-contain"
+        width="54"
+        height="20"
+      />
+      <span class="font-mono-stamp text-xs text-(--ink-muted)">BeRightBeside!</span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-semibold text-(--ink-muted)">
+      <a
+        href={BRB_LINKS.webAppUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="transition hover:text-(--ink-primary)"
+      >
+        Buka versi Web
+      </a>
+      <a
+        href={BRB_LINKS.privacyUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="transition hover:text-(--ink-primary)"
+      >
+        Privasi & Ketentuan
+      </a>
+      <a
+        href={BRB_LINKS.donationUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="transition hover:text-(--ink-primary)"
+      >
+        BagiBagi
+      </a>
+    </div>
+  </div>
+</footer>

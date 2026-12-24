@@ -1,0 +1,78 @@
+---
+import { BRB_LINKS } from '../config/links';
+
+const hasApkUrl = BRB_LINKS.androidApkUrl.trim().length > 0;
+---
+
+<section id="cara-pakai" class="hairline-t mx-auto max-w-5xl px-5 py-16 md:py-20">
+  <h2 class="font-display max-w-xl text-3xl font-semibold tracking-tight text-(--ink-primary) sm:text-4xl">
+    Tiga langkah, langsung nyambung.
+  </h2>
+
+  <div class="mt-10 grid gap-8 md:grid-cols-3 md:gap-10">
+    <div>
+      <span class="font-display text-4xl font-semibold text-(--accent-terracotta)">1</span>
+      <h3 class="mt-2 text-base font-bold text-(--ink-primary)">
+        Masuk pakai Google atau Email
+      </h3>
+      <p class="mt-1.5 text-sm leading-relaxed text-(--ink-muted)">
+        Daftar sekali aja, cukup isi nama panggilan biar muncul di layar pasanganmu.
+      </p>
+    </div>
+
+    <div>
+      <span class="font-display text-4xl font-semibold text-(--accent-terracotta)">2</span>
+      <h3 class="mt-2 text-base font-bold text-(--ink-primary)">
+        Sambungkan 1 kode berdua
+      </h3>
+      <p class="mt-1.5 text-sm leading-relaxed text-(--ink-muted)">
+        Satu orang bikin kode 6 karakter, satunya tinggal masukin kodenya. Langsung berdua aja.
+      </p>
+    </div>
+
+    <div>
+      <span class="font-display text-4xl font-semibold text-(--accent-terracotta)">3</span>
+      <h3 class="mt-2 text-base font-bold text-(--ink-primary)">
+        Nyalakan notifikasi
+      </h3>
+      <p class="mt-1.5 text-sm leading-relaxed text-(--ink-muted)">
+        Izinkan notifikasi biar kabar dan foto dari pasanganmu langsung masuk ke layar HP.
+      </p>
+    </div>
+  </div>
+
+  <!-- Clean hairline split for iPhone & Android setup -->
+  <div id="cara-pasang" class="hairline-t mt-12 grid gap-8 pt-10 md:grid-cols-2 md:gap-12">
+    <div>
+      <h3 class="text-sm font-bold text-(--ink-primary)">
+        Untuk iPhone (Safari)
+      </h3>
+      <p class="mt-1.5 text-sm leading-relaxed text-(--ink-muted)">
+        Buka <a href={BRB_LINKS.webAppUrl} target="_blank" rel="noopener noreferrer" class="font-semibold text-(--accent-terracotta) underline">berightbeside.web.app</a> di Safari, ketuk Share, lalu pilih <strong>"Add to Home Screen"</strong>. Buka dari ikon di layar utama supaya notifikasi bisa aktif.
+      </p>
+    </div>
+
+    <div>
+      <h3 class="text-sm font-bold text-(--ink-primary)">
+        Untuk Android
+      </h3>
+      <p class="mt-1.5 text-sm leading-relaxed text-(--ink-muted)">
+        Bisa langsung lewat Chrome lalu pilih <strong>"Tambahkan ke layar utama"</strong>, atau pasang aplikasi Android-nya.
+      </p>
+      {hasApkUrl ? (
+        <a
+          href={BRB_LINKS.androidApkUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="mt-2.5 inline-block text-sm font-bold text-(--accent-terracotta) underline"
+        >
+          Download APK Android →
+        </a>
+      ) : (
+        <p class="font-mono-stamp mt-2 text-xs text-(--ink-muted)">
+          Link APK Android segera ditautkan di sini.
+        </p>
+      )}
+    </div>
+  </div>
+</section>

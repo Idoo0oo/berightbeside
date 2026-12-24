@@ -1,0 +1,9 @@
+name = "kabar-worker"
+main = "src/index.ts"
+compatibility_date = "2026-04-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+ALLOWED_ORIGIN = "https://berightbeside.web.app"

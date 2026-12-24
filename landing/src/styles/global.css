@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #FAF6EE;
+  --bg-paper: #F3EBDD;
+  --bg-elevated: #FFFDF9;
+  --ink-primary: #2C221E;
+  --ink-muted: #6E5E55;
+  --border-ink: #DDD0BE;
+  --border-strong: #BFA992;
+  --accent-terracotta: #D96B52;
+  --accent-terracotta-lip: #B04C36;
+  --accent-sage: #749477;
+  --accent-sage-lip: #537056;
+  --accent-honey: #E6B344;
+  --accent-blush: #E39C94;
+  --on-accent: #FFFDF9;
+}
+
+html.dark {
+  --bg-canvas: #1B1614;
+  --bg-paper: #261F1C;
+  --bg-elevated: #322925;
+  --ink-primary: #F5EDE4;
+  --ink-muted: #B5A69B;
+  --border-ink: #423630;
+  --border-strong: #5C4C44;
+  --accent-terracotta: #E48068;
+  --accent-terracotta-lip: #A94D38;
+  --accent-sage: #84A687;
+  --accent-sage-lip: #5E7D61;
+  --accent-honey: #EBBF5A;
+  --accent-blush: #E5A49C;
+  --on-accent: #1B1614;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+}
+
+.font-display {
+  font-family: "Fraunces", Georgia, serif;
+}
+
+.font-mono-stamp {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+.hairline-t {
+  border-top: 1px solid var(--border-ink);
+}
+
+.hairline-b {
+  border-bottom: 1px solid var(--border-ink);
+}
+
+/* Chunky tactile 3D stationery buttons matching Flutter ChunkyPaperButton */
+.chunky-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  border-radius: 16px;
+  padding: 0.82rem 1.35rem;
+  margin-bottom: 4px;
+  font-weight: 700;
+  font-size: 0.94rem;
+  line-height: 1.2;
+  border: 1.5px solid var(--border-ink);
+  box-shadow: 0 4px 0 var(--border-strong);
+  transition: transform 75ms ease-out, box-shadow 75ms ease-out, filter 120ms ease;
+  cursor: pointer;
+  text-decoration: none;
+  user-select: none;
+}
+
+.chunky-btn:hover {
+  filter: brightness(1.03);
+}
+
+.chunky-btn:active {
+  transform: translateY(3px);
+}
+
+.chunky-btn:focus-visible {
+  outline: 2px solid var(--accent-terracotta);
+  outline-offset: 3px;
+}
+
+.chunky-terracotta {
+  background-color: var(--accent-terracotta);
+  border-color: var(--accent-terracotta-lip);
+  box-shadow: 0 4px 0 var(--accent-terracotta-lip);
+  color: var(--on-accent);
+}
+
+.chunky-terracotta:active {
+  box-shadow: 0 1px 0 var(--accent-terracotta-lip);
+}
+
+.chunky-paper {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-ink);
+  box-shadow: 0 4px 0 var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.chunky-paper:active {
+  box-shadow: 0 1px 0 var(--border-strong);
+}
+
+/* Realistic crisp phone bezel for In-Situ Lockscreen preview */
+.phone-frame {
+  border-radius: 38px;
+  border: 6px solid #2C221E;
+  background-color: #211916;
+  box-shadow: 0 24px 48px -18px rgba(44, 34, 30, 0.28);
+}
+
+html.dark .phone-frame {
+  border-color: #4A3D37;
+  background-color: #130F0E;
+  box-shadow: 0 24px 48px -18px rgba(0, 0, 0, 0.65);
+}
+
+/* Adaptive BRB logo visibility */
+.logo-dark {
+  display: none;
+}
+html.dark .logo-light {
+  display: none;
+}
+html.dark .logo-dark {
+  display: inline-block;
+}
