@@ -63,7 +63,7 @@ class DeviceOnboardingSheet extends StatelessWidget {
                   icon: Icons.ios_share_rounded,
                   title: '1. Pasang ke Layar Utama lewat Safari',
                   subtitle:
-                      'Buka berightbeside.web.app di Safari, ketuk Share, lalu pilih "Add to Home Screen".',
+                      'Buka brb.mhmmditto.my.id di Safari, ketuk Share, lalu pilih "Add to Home Screen".',
                 ),
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
@@ -100,14 +100,14 @@ class DeviceOnboardingSheet extends StatelessWidget {
                   icon: Icons.notifications_active_outlined,
                   title: '2. Izinkan Notifikasi Browser',
                   subtitle:
-                      'Pastikan izin notifikasi situs berightbeside.web.app aktif agar kabar langsung masuk.',
+                      'Pastikan izin notifikasi situs brb.mhmmditto.my.id aktif agar kabar langsung masuk.',
                 ),
               ] else if (kIsWeb) ...[
                 const _GuideStep(
                   icon: Icons.notifications_active_outlined,
                   title: 'Izinkan Notifikasi Browser',
                   subtitle:
-                      'Pastikan izin notifikasi situs berightbeside.web.app aktif di pengaturan browser.',
+                      'Pastikan izin notifikasi situs brb.mhmmditto.my.id aktif di pengaturan browser.',
                 ),
               ] else ...[
                 const _GuideStep(

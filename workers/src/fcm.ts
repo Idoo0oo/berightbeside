@@ -1,7 +1,7 @@
 import { getGoogleAccessToken, GOOGLE_COMBINED_SCOPES } from './google_oauth';
 import type { Env, FcmNotificationPayload, FcmSendResult } from './types';
 
-const DEFAULT_APP_ORIGIN = 'https://berightbeside.web.app';
+const DEFAULT_APP_ORIGIN = 'https://brb.mhmmditto.my.id';
 export const ANDROID_NOTIFICATION_CHANNEL_ID = 'brb_checkins';
 
 export function isUnregisteredFcmResponse(status: number, body: string): boolean {

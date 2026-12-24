@@ -1,6 +1,6 @@
 export const BRB_LINKS = {
   /** Web PWA utama (iPhone Safari & browser lain) */
-  webAppUrl: 'https://berightbeside.web.app',
+  webAppUrl: 'https://brb.mhmmditto.my.id',
   /** Kebijakan privasi */
   privacyUrl: 'https://berightbeside.web.app/privacy.html',
   /**

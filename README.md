@@ -4,7 +4,8 @@ Aplikasi check-in untuk dua orang, bagi pasangan yang sering lupa berkabar saat 
 
 Aplikasi ini awalnya dibuat untuk dipakai sendiri. Saat fokus kerja atau ngoding, kabar sering terlupa, dan mengetik chat panjang di tengah kegiatan terasa merepotkan sampai akhirnya ditunda. Dengan brb!, cukup satu ketukan untuk memberi tahu kondisi saat ini.
 
-- **Web (iPhone dan browser):** https://berightbeside.web.app *(di Safari iPhone, ketuk Share lalu pilih Add to Home Screen agar notifikasi aktif)*
+- **Landing page:** https://berightbeside.web.app
+- **Web (iPhone dan browser):** https://brb.mhmmditto.my.id *(di Safari iPhone, ketuk Share lalu pilih Add to Home Screen agar notifikasi aktif)*
 - **Android (APK):** [Download versi terbaru](https://github.com/Idoo0oo/berightbeside/releases/latest/download/brb-android.apk) *(atau lihat halaman [Releases](https://github.com/Idoo0oo/berightbeside/releases/latest))*
 - **Package Android:** `app.berightbeside.brb`
 - **Privasi dan ketentuan:** https://berightbeside.web.app/privacy.html

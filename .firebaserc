@@ -1,5 +1,17 @@
 {
   "projects": {
     "default": "berightbeside"
+  },
+  "targets": {
+    "berightbeside": {
+      "hosting": {
+        "landing": [
+          "berightbeside"
+        ],
+        "pwa": [
+          "berightbeside-app"
+        ]
+      }
+    }
   }
 }

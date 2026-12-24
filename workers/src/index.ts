@@ -26,6 +26,8 @@ import {
 import type { Env } from './types';
 
 const ALLOWED_ORIGINS = new Set([
+  'https://brb.mhmmditto.my.id',
+  'https://berightbeside-app.web.app',
   'https://berightbeside.web.app',
   'https://berightbeside.firebaseapp.com',
 ]);
@@ -36,7 +38,7 @@ function resolveAllowedOrigin(request: Request, env: Env): string {
   if (reqOrigin && (ALLOWED_ORIGINS.has(reqOrigin) || reqOrigin === configured)) {
     return reqOrigin;
   }
-  return configured || 'https://berightbeside.web.app';
+  return configured || 'https://brb.mhmmditto.my.id';
 }
 
 function corsHeaders(request: Request, env: Env): Record<string, string> {
