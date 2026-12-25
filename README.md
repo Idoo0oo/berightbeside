@@ -6,7 +6,7 @@ Aplikasi ini awalnya dibuat untuk dipakai sendiri. Saat fokus kerja atau ngoding
 
 - **Landing page:** https://berightbeside.web.app
 - **Web (iPhone dan browser):** https://brb.mhmmditto.my.id *(di Safari iPhone, ketuk Share lalu pilih Add to Home Screen agar notifikasi aktif)*
-- **Android (APK):** [Download versi terbaru](https://github.com/Idoo0oo/berightbeside/releases/latest/download/brb-android.apk) *(atau lihat halaman [Releases](https://github.com/Idoo0oo/berightbeside/releases/latest))*
+- **Android (APK):** [Download versi terbaru](https://kabar-worker.berightbeside.workers.dev/download/android) *(atau lihat halaman [Releases](https://github.com/Idoo0oo/berightbeside/releases/latest))*
 - **Package Android:** `app.berightbeside.brb`
 - **Privasi dan ketentuan:** https://berightbeside.web.app/privacy.html
 

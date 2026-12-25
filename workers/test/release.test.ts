@@ -4,6 +4,7 @@ import {
   handleAdminBroadcast,
   normalizeVersionFromTag,
   parseGitHubReleases,
+  resolveAndroidDownloadTarget,
   sanitizeReleaseSummary,
 } from '../src/release';
 import { sanitizeBroadcastDocId } from '../src/firestore_rest';
@@ -87,6 +88,45 @@ describe('release metadata parser', () => {
   it('sanitizes broadcast doc id safely', () => {
     expect(sanitizeBroadcastDocId('v1.1.0')).toBe('v1_1_0');
     expect(sanitizeBroadcastDocId('  ')).toBe('release');
+  });
+
+  it('resolves direct APK URL or falls back cleanly to GitHub latest release page', () => {
+    expect(
+      resolveAndroidDownloadTarget(
+        {
+          latestVersion: '1.1.0',
+          latestTag: 'v1.1.0',
+          publishedAt: '2026-12-25T12:00:00Z',
+          apkUrl:
+            'https://github.com/Idoo0oo/berightbeside/releases/download/v1.1.0/brb-v1.1.0.apk',
+          releaseUrl:
+            'https://github.com/Idoo0oo/berightbeside/releases/tag/v1.1.0',
+          releaseNotes: '',
+          releases: [],
+          fetchedAt: '2026-12-25T13:00:00Z',
+        },
+        'Idoo0oo/berightbeside'
+      )
+    ).toBe(
+      'https://github.com/Idoo0oo/berightbeside/releases/download/v1.1.0/brb-v1.1.0.apk'
+    );
+
+    expect(
+      resolveAndroidDownloadTarget(
+        {
+          latestVersion: '1.1.0',
+          latestTag: 'v1.1.0',
+          publishedAt: '',
+          apkUrl: null,
+          releaseUrl: 'https://github.com/Idoo0oo/berightbeside/releases/latest',
+          releaseNotes: '',
+          releases: [],
+          fetchedAt: '2026-12-25T13:00:00Z',
+          degraded: true,
+        },
+        'Idoo0oo/berightbeside'
+      )
+    ).toBe('https://github.com/Idoo0oo/berightbeside/releases/latest');
   });
 });
 

@@ -1,4 +1,9 @@
-import { cacheKeyUrl, edgeCacheGetJson, edgeCachePutJson } from './edge_cache';
+import {
+  cacheKeyUrl,
+  edgeCacheDelete,
+  edgeCacheGetJson,
+  edgeCachePutJson,
+} from './edge_cache';
 import { sendFcmNotification } from './fcm';
 import {
   claimReleaseBroadcastTag,
@@ -170,21 +175,12 @@ export function parseGitHubReleases(
   };
 }
 
-export async function handleAppReleaseGet(
-  env: Env,
-  corsHeaders: Record<string, string>
-): Promise<Response> {
+async function loadLatestAppRelease(
+  env: Env
+): Promise<{ payload: AppReleasePayload; cacheStatus: 'HIT' | 'MISS' }> {
   const cached = await edgeCacheGetJson<AppReleasePayload>(RELEASE_CACHE_KEY);
   if (cached) {
-    return new Response(JSON.stringify(cached), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=300',
-        'X-Brb-Cache': 'HIT',
-        ...corsHeaders,
-      },
-    });
+    return { payload: cached, cacheStatus: 'HIT' };
   }
 
   const repo = env.GITHUB_REPO?.trim() || DEFAULT_GITHUB_REPO;
@@ -193,7 +189,7 @@ export async function handleAppReleaseGet(
     latestTag: 'v1.0.0',
     publishedAt: '',
     apkUrl: null,
-    releaseUrl: `https://github.com/${repo}/releases`,
+    releaseUrl: `https://github.com/${repo}/releases/latest`,
     releaseNotes: '',
     releases: [],
     fetchedAt: new Date().toISOString(),
@@ -212,52 +208,64 @@ export async function handleAppReleaseGet(
     );
     if (!resp.ok) {
       await resp.body?.cancel();
-      return new Response(JSON.stringify(fallback), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'public, max-age=60',
-          'X-Brb-Cache': 'MISS',
-          ...corsHeaders,
-        },
-      });
+      return { payload: fallback, cacheStatus: 'MISS' };
     }
 
     const raw = (await resp.json()) as unknown;
     const parsed = parseGitHubReleases(raw, repo);
     if (!parsed) {
-      return new Response(JSON.stringify(fallback), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'public, max-age=60',
-          'X-Brb-Cache': 'MISS',
-          ...corsHeaders,
-        },
-      });
+      return { payload: fallback, cacheStatus: 'MISS' };
     }
 
     await edgeCachePutJson(RELEASE_CACHE_KEY, parsed, RELEASE_CACHE_TTL_SECONDS);
-    return new Response(JSON.stringify(parsed), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=300',
-        'X-Brb-Cache': 'MISS',
-        ...corsHeaders,
-      },
-    });
+    return { payload: parsed, cacheStatus: 'MISS' };
   } catch {
-    return new Response(JSON.stringify(fallback), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=60',
-        'X-Brb-Cache': 'MISS',
-        ...corsHeaders,
-      },
-    });
+    return { payload: fallback, cacheStatus: 'MISS' };
   }
+}
+
+export function resolveAndroidDownloadTarget(
+  payload: AppReleasePayload,
+  repo = DEFAULT_GITHUB_REPO
+): string {
+  if (payload.apkUrl && payload.apkUrl.startsWith('https://')) {
+    return payload.apkUrl;
+  }
+  return `https://github.com/${repo}/releases/latest`;
+}
+
+export async function handleAppReleaseGet(
+  env: Env,
+  corsHeaders: Record<string, string>
+): Promise<Response> {
+  const { payload, cacheStatus } = await loadLatestAppRelease(env);
+  const maxAge = payload.degraded ? 60 : 300;
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': `public, max-age=${maxAge}`,
+      'X-Brb-Cache': cacheStatus,
+      ...corsHeaders,
+    },
+  });
+}
+
+export async function handleAndroidDownloadRedirect(
+  env: Env
+): Promise<Response> {
+  const repo = env.GITHUB_REPO?.trim() || DEFAULT_GITHUB_REPO;
+  const { payload, cacheStatus } = await loadLatestAppRelease(env);
+  const targetUrl = resolveAndroidDownloadTarget(payload, repo);
+  const maxAge = payload.degraded ? 60 : 300;
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: targetUrl,
+      'Cache-Control': `public, max-age=${maxAge}`,
+      'X-Brb-Cache': cacheStatus,
+    },
+  });
 }
 
 export interface BroadcastRequestBody {
@@ -314,6 +322,9 @@ export async function handleAdminBroadcast(
   let claimedNewTag = false;
   let cachedAccessToken: string | null = null;
   try {
+    if (!dryRun && !pageToken) {
+      await edgeCacheDelete(RELEASE_CACHE_KEY);
+    }
     const accessToken = await getGoogleAccessToken(env, GOOGLE_COMBINED_SCOPES);
     cachedAccessToken = accessToken;
 

@@ -4,10 +4,9 @@ export const BRB_LINKS = {
   /** Kebijakan privasi */
   privacyUrl: 'https://berightbeside.web.app/privacy.html',
   /**
-   * Link download APK Android (selalu mengarah ke rilis terbaru di GitHub Releases).
+   * Link download APK Android (redirect otomatis ke file .apk rilis terbaru lewat Worker).
    */
-  androidApkUrl:
-    'https://github.com/Idoo0oo/berightbeside/releases/latest/download/brb-android.apk',
+  androidApkUrl: 'https://kabar-worker.berightbeside.workers.dev/download/android',
   /** Repository publik GitHub */
   githubUrl: 'https://github.com/Idoo0oo/berightbeside',
   /** Dukungan server lewat BagiBagi.co */

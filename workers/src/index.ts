@@ -28,7 +28,11 @@ import {
   parsePhotoRoute,
 } from './photos';
 import { checkRateLimit } from './rate_limit';
-import { handleAdminBroadcast, handleAppReleaseGet } from './release';
+import {
+  handleAdminBroadcast,
+  handleAndroidDownloadRedirect,
+  handleAppReleaseGet,
+} from './release';
 import type { Env } from './types';
 
 const ALLOWED_ORIGINS = new Set([
@@ -128,6 +132,10 @@ export default {
 
     if (request.method === 'GET' && url.pathname === '/api/app-release') {
       return handleAppReleaseGet(env, corsHeaders(request, env));
+    }
+
+    if (request.method === 'GET' && url.pathname === '/download/android') {
+      return handleAndroidDownloadRedirect(env);
     }
 
     if (!hasFirebaseSecrets(env)) {
