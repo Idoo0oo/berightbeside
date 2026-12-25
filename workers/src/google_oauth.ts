@@ -9,6 +9,9 @@ export const GOOGLE_COMBINED_SCOPES = [
 export const IDENTITY_TOOLKIT_SCOPE =
   'https://www.googleapis.com/auth/identitytoolkit';
 
+export const GOOGLE_JWT_BEARER_GRANT_TYPE =
+  'urn:ietf:params:oauth:grant-type:jwt-bearer';
+
 const OAUTH_TTL_SECONDS = 50 * 60;
 const tokenCache = new Map<string, { token: string; expiresAtMs: number }>();
 const inFlightCache = new Map<string, Promise<string>>();
@@ -74,7 +77,7 @@ async function exchangeOAuthToken(env: Env, scopes: string[]): Promise<string> {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:jwt-bearer',
+      grant_type: GOOGLE_JWT_BEARER_GRANT_TYPE,
       assertion,
     }),
   });

@@ -7,6 +7,7 @@ import {
   sanitizeReleaseSummary,
 } from '../src/release';
 import { sanitizeBroadcastDocId } from '../src/firestore_rest';
+import { GOOGLE_JWT_BEARER_GRANT_TYPE } from '../src/google_oauth';
 import type { Env } from '../src/types';
 
 const baseEnv: Env = {
@@ -75,6 +76,12 @@ describe('release metadata parser', () => {
       'Perubahan · Foto lebih cepat'
     );
     expect(sanitizeReleaseSummary('')).toContain('Ada versi baru brb!');
+  });
+
+  it('uses RFC 7523 grant_type for Google OAuth2 JWT exchange', () => {
+    expect(GOOGLE_JWT_BEARER_GRANT_TYPE).toBe(
+      'urn:ietf:params:oauth:grant-type:jwt-bearer'
+    );
   });
 
   it('sanitizes broadcast doc id safely', () => {
