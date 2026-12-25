@@ -92,6 +92,25 @@ class CoupleSyncRepository {
     return '$h:$m';
   }
 
+  /// Ensures updating `couples.nextNudgeDueAt` never pushes back a partner's
+  /// earlier heads-up ETA or idle nudge deadline.
+  static DateTime computeSafeNextNudgeDueAt({
+    required DateTime myCandidate,
+    DateTime? partnerEtaAt,
+    DateTime? partnerUpdatedAt,
+  }) {
+    DateTime? partnerBound;
+    if (partnerEtaAt != null) {
+      partnerBound = partnerEtaAt.add(const Duration(minutes: 5));
+    } else if (partnerUpdatedAt != null) {
+      partnerBound = partnerUpdatedAt.add(const Duration(hours: 2));
+    }
+    if (partnerBound != null && partnerBound.isBefore(myCandidate)) {
+      return partnerBound;
+    }
+    return myCandidate;
+  }
+
   static String? _computePartnerCalmBadge(
     Map<String, dynamic>? partnerNudgePrefs,
     DateTime now,
@@ -394,8 +413,15 @@ class CoupleSyncRepository {
     required String uid,
     required String displayName,
     required PingPreset preset,
+    DateTime? partnerEtaAt,
+    DateTime? partnerUpdatedAt,
   }) async {
     final now = DateTime.now();
+    final nextDue = computeSafeNextNudgeDueAt(
+      myCandidate: now.add(const Duration(hours: 2)),
+      partnerEtaAt: partnerEtaAt,
+      partnerUpdatedAt: partnerUpdatedAt,
+    );
     final coupleRef = _firestore.collection('couples').doc(coupleId);
     final eventRef = coupleRef.collection('events').doc();
     final batch = _firestore.batch();
@@ -419,6 +445,7 @@ class CoupleSyncRepository {
       'pet.vitality': 92,
       'pet.totalCheckIns': FieldValue.increment(1),
       'pet.lastInteractionAt': FieldValue.serverTimestamp(),
+      'nextNudgeDueAt': Timestamp.fromDate(nextDue),
     });
 
     batch.set(eventRef, {
@@ -454,8 +481,15 @@ class CoupleSyncRepository {
     required DateTime eta,
     String? note,
     bool isExtend = false,
+    DateTime? partnerEtaAt,
+    DateTime? partnerUpdatedAt,
   }) async {
     final now = DateTime.now();
+    final nextDue = computeSafeNextNudgeDueAt(
+      myCandidate: eta.add(const Duration(minutes: 5)),
+      partnerEtaAt: partnerEtaAt,
+      partnerUpdatedAt: partnerUpdatedAt,
+    );
     final etaText = formatClock(eta);
     final cleanNote = (note != null && note.trim().isNotEmpty)
         ? KabarIconMapper.cleanUiText(note.trim())
@@ -483,6 +517,7 @@ class CoupleSyncRepository {
       'pet.vitality': 88,
       'pet.totalCheckIns': FieldValue.increment(1),
       'pet.lastInteractionAt': FieldValue.serverTimestamp(),
+      'nextNudgeDueAt': Timestamp.fromDate(nextDue),
     });
 
     batch.set(eventRef, {
@@ -520,8 +555,15 @@ class CoupleSyncRepository {
     required String displayName,
     required String replyText,
     required String pushEmoji,
+    DateTime? partnerEtaAt,
+    DateTime? partnerUpdatedAt,
   }) async {
     final now = DateTime.now();
+    final nextDue = computeSafeNextNudgeDueAt(
+      myCandidate: now.add(const Duration(hours: 2)),
+      partnerEtaAt: partnerEtaAt,
+      partnerUpdatedAt: partnerUpdatedAt,
+    );
     final coupleRef = _firestore.collection('couples').doc(coupleId);
     final eventRef = coupleRef.collection('events').doc();
     final batch = _firestore.batch();
@@ -535,6 +577,7 @@ class CoupleSyncRepository {
       'pet.vitality': 95,
       'pet.totalCheckIns': FieldValue.increment(1),
       'pet.lastInteractionAt': FieldValue.serverTimestamp(),
+      'nextNudgeDueAt': Timestamp.fromDate(nextDue),
     });
 
     batch.set(eventRef, {
@@ -654,6 +697,10 @@ class CoupleSyncRepository {
     );
 
     if (coupleId != null && coupleId.isNotEmpty) {
+      final nextDue = prefs.pausedUntil != null &&
+              prefs.pausedUntil!.isAfter(DateTime.now())
+          ? prefs.pausedUntil!
+          : DateTime.now().add(const Duration(minutes: 5));
       batch.update(_firestore.collection('couples').doc(coupleId), {
         'members.$uid.nudgePrefs': {
           'pausedUntil': pausedTs,
@@ -662,6 +709,7 @@ class CoupleSyncRepository {
           'intensity': prefs.intensity.toWire(),
           'quietHours': quietHoursPayload,
         },
+        'nextNudgeDueAt': Timestamp.fromDate(nextDue),
       });
     }
 
@@ -697,6 +745,18 @@ class CoupleSyncRepository {
     await _firestore.collection('couples').doc(coupleId).update({
       'pet.name': clean,
     });
+  }
+
+  /// Lightweight fire-and-forget DNS + TLS + Worker isolate warm-up
+  /// so the first check-in or Polaroid upload avoids cold connection setup.
+  Future<void> prewarmWorker() async {
+    if (!AppConfig.hasWorkerUrl) return;
+    try {
+      final uri = Uri.parse('${AppConfig.workerBaseUrl.trim()}/health');
+      await _httpClient.get(uri).timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // Best-effort warm-up only
+    }
   }
 
   Future<void> _notifyPartner({

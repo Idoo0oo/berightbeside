@@ -5,17 +5,19 @@ import { verifyFirebaseIdToken } from './firebase_auth';
 import {
   createFeedbackDoc,
   deleteUserAccountPermanently,
+  getCachedCoupleMembers,
   getUserFcmTokensByUid,
   isValidDocId,
   joinCoupleWithInviteCode,
   normalizeFeedbackCategory,
   parseBagiBagiWebhookPayload,
   pruneDeviceToken,
-  resolvePartnerPushTarget,
+  resolvePartnerDeliveryProfile,
   saveSupporterDonation,
   unpairCoupleForUser,
   verifyUserOwnsToken,
 } from './firestore_rest';
+import { getGoogleAccessToken, GOOGLE_COMBINED_SCOPES } from './google_oauth';
 import {
   cleanupCoupleSubcollections,
   handlePhotoDelete,
@@ -23,6 +25,7 @@ import {
   handlePhotoUpload,
   parsePhotoRoute,
 } from './photos';
+import { checkRateLimit } from './rate_limit';
 import type { Env } from './types';
 
 const ALLOWED_ORIGINS = new Set([
@@ -46,6 +49,8 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
     'Access-Control-Allow-Origin': resolveAllowedOrigin(request, env),
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Webhook-Secret',
+    // Cache CORS preflight for 24h in browsers/PWA (eliminates repeated OPTIONS RTT)
+    'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
 }
@@ -54,13 +59,15 @@ function jsonResponse(
   request: Request,
   env: Env,
   body: Record<string, unknown>,
-  status = 200
+  status = 200,
+  extraHeaders?: Record<string, string>
 ): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json',
       ...corsHeaders(request, env),
+      ...extraHeaders,
     },
   });
 }
@@ -183,7 +190,7 @@ export default {
       }
     }
 
-    // Authenticated photo read & delete endpoints (strictly member-only)
+    // Authenticated photo read & delete endpoints (strictly member-only, Edge-cached on GET)
     const photoRoute = parsePhotoRoute(url.pathname);
     if (photoRoute && (request.method === 'GET' || request.method === 'DELETE')) {
       const idToken = extractBearerToken(request);
@@ -196,9 +203,9 @@ export default {
       }
       const cors = corsHeaders(request, env);
       if (request.method === 'GET') {
-        return handlePhotoGet(env, verified.uid, photoRoute, cors);
+        return handlePhotoGet(env, ctx, verified.uid, photoRoute, cors);
       }
-      return handlePhotoDelete(env, verified.uid, photoRoute, cors);
+      return handlePhotoDelete(env, ctx, verified.uid, photoRoute, cors);
     }
 
     // All other POST endpoints require a valid Firebase ID token
@@ -212,8 +219,23 @@ export default {
         return jsonResponse(request, env, { error: 'Sesi masuknya habis. Coba masuk ulang ya.' }, 401);
       }
 
-      // 0. Authenticated Couple Polaroid Photo Upload (Cloudinary type=authenticated)
+      // 0. Authenticated Couple Polaroid Photo Upload (Cloudinary type=authenticated + atomic commit)
       if (url.pathname === '/api/photos/upload') {
+        const rl = await checkRateLimit({
+          bucket: 'photo_upload',
+          key: verified.uid,
+          limit: 12,
+          windowSeconds: 60,
+        });
+        if (!rl.allowed) {
+          return jsonResponse(
+            request,
+            env,
+            { error: 'Terlalu banyak kirim foto. Tunggu sebentar ya.' },
+            429,
+            { 'Retry-After': String(rl.retryAfterSeconds) }
+          );
+        }
         return handlePhotoUpload(
           request,
           env,
@@ -223,8 +245,24 @@ export default {
         );
       }
 
-      // 1. Server-verified Couple Pairing Join
+      // 1. Server-verified Couple Pairing Join (rate-limited to block 6-char invite brute force)
       if (url.pathname === '/api/pair/join') {
+        const rl = await checkRateLimit({
+          bucket: 'pair_join',
+          key: verified.uid,
+          limit: 10,
+          windowSeconds: 600,
+        });
+        if (!rl.allowed) {
+          return jsonResponse(
+            request,
+            env,
+            { error: 'Terlalu sering mencoba kode. Coba lagi beberapa menit ya.' },
+            429,
+            { 'Retry-After': String(rl.retryAfterSeconds) }
+          );
+        }
+
         let payload: { code?: string; displayName?: string };
         try {
           payload = (await request.json()) as typeof payload;
@@ -265,6 +303,22 @@ export default {
 
       // 3. In-app User Feedback -> Firestore `feedback` (admin-only)
       if (url.pathname === '/api/feedback') {
+        const rl = await checkRateLimit({
+          bucket: 'feedback',
+          key: verified.uid,
+          limit: 5,
+          windowSeconds: 600,
+        });
+        if (!rl.allowed) {
+          return jsonResponse(
+            request,
+            env,
+            { error: 'Masukan kamu barusan udah masuk. Tunggu beberapa menit sebelum kirim lagi ya.' },
+            429,
+            { 'Retry-After': String(rl.retryAfterSeconds) }
+          );
+        }
+
         let payload: {
           category?: string;
           message?: string;
@@ -345,6 +399,22 @@ export default {
 
       // 5. Authenticated self-test push (strictly bound to tokens owned by verified.uid)
       if (url.pathname === '/api/test-push') {
+        const rl = await checkRateLimit({
+          bucket: 'test_push',
+          key: verified.uid,
+          limit: 10,
+          windowSeconds: 60,
+        });
+        if (!rl.allowed) {
+          return jsonResponse(
+            request,
+            env,
+            { error: 'Terlalu sering kirim tes notif. Tunggu semenit ya.' },
+            429,
+            { 'Retry-After': String(rl.retryAfterSeconds) }
+          );
+        }
+
         let payload: {
           token?: string;
           title?: string;
@@ -423,8 +493,24 @@ export default {
         }
       }
 
-      // 6. Authenticated Couple Push endpoint
+      // 6. Authenticated Couple Push endpoint (fast membership verify + non-blocking FCM via waitUntil)
       if (url.pathname === '/api/notify') {
+        const rl = await checkRateLimit({
+          bucket: 'notify',
+          key: verified.uid,
+          limit: 30,
+          windowSeconds: 60,
+        });
+        if (!rl.allowed) {
+          return jsonResponse(
+            request,
+            env,
+            { error: 'Terlalu banyak notifikasi dalam semenit. Tunggu sebentar ya.' },
+            429,
+            { 'Retry-After': String(rl.retryAfterSeconds) }
+          );
+        }
+
         let payload: {
           coupleId?: string;
           title?: string;
@@ -442,6 +528,8 @@ export default {
         const title = clampText(payload.title, 120);
         const body = clampText(payload.body, 240);
         const tag = clampText(payload.tag, 64) || `brb-${Date.now()}`;
+        const action: 'home' | 'extend' =
+          payload.action === 'extend' ? 'extend' : 'home';
 
         if (!isValidDocId(coupleId) || !title || !body) {
           return jsonResponse(
@@ -453,12 +541,9 @@ export default {
         }
 
         try {
-          const resolved = await resolvePartnerPushTarget(
-            env,
-            coupleId,
-            verified.uid
-          );
-          if (!resolved.authorized) {
+          const accessToken = await getGoogleAccessToken(env, GOOGLE_COMBINED_SCOPES);
+          const membership = await getCachedCoupleMembers(env, accessToken, coupleId);
+          if (!membership || !membership.memberUids.includes(verified.uid)) {
             return jsonResponse(
               request,
               env,
@@ -466,57 +551,59 @@ export default {
               403
             );
           }
-          if (resolved.isReceiverPaused) {
+
+          const partnerUid =
+            membership.memberUids.find((id) => id !== verified.uid) ?? null;
+          if (!partnerUid || !isValidDocId(partnerUid)) {
             return jsonResponse(request, env, {
               ok: true,
-              sentCount: 0,
-              failedCount: 0,
-              skipped: 'paused',
-            });
-          }
-          if (resolved.tokenEntries.length === 0) {
-            return jsonResponse(request, env, {
-              ok: true,
-              sentCount: 0,
-              failedCount: 0,
-              note: 'Pasangan belum mengaktifkan notifikasi di perangkatnya.',
+              queued: false,
+              note: 'Pasangan belum terhubung.',
             });
           }
 
-          const results = await Promise.all(
-            resolved.tokenEntries.map(async (entry) => ({
-              entry,
-              result: await sendFcmNotification(env, {
-                token: entry.token,
-                title,
-                body,
-                action: payload.action === 'extend' ? 'extend' : 'home',
-                tag,
-              }),
-            }))
+          ctx.waitUntil(
+            (async () => {
+              const delivery = await resolvePartnerDeliveryProfile(
+                env,
+                accessToken,
+                partnerUid
+              );
+              if (delivery.isReceiverPaused || delivery.tokenEntries.length === 0) {
+                return;
+              }
+              const results = await Promise.all(
+                delivery.tokenEntries.map(async (entry) => ({
+                  entry,
+                  result: await sendFcmNotification(env, {
+                    token: entry.token,
+                    title,
+                    body,
+                    action,
+                    tag,
+                  }).catch(() => ({
+                    ok: false,
+                    status: 500,
+                    body: '',
+                    isUnregistered: false,
+                  })),
+                }))
+              );
+
+              const deadEntries = results.filter((r) => r.result.isUnregistered);
+              if (deadEntries.length > 0) {
+                await Promise.all(
+                  deadEntries.map((d) =>
+                    pruneDeviceToken(env, accessToken, partnerUid, d.entry.deviceKey).catch(
+                      () => {}
+                    )
+                  )
+                );
+              }
+            })()
           );
 
-          const deadEntries = results.filter((r) => r.result.isUnregistered);
-          if (deadEntries.length > 0 && resolved.partnerUid) {
-            const partnerUid = resolved.partnerUid;
-            ctx.waitUntil(
-              Promise.all(
-                deadEntries.map((d) =>
-                  pruneDeviceToken(
-                    env,
-                    resolved.accessToken,
-                    partnerUid,
-                    d.entry.deviceKey
-                  ).catch(() => {})
-                )
-              )
-            );
-          }
-
-          const sentCount = results.filter((r) => r.result.ok).length;
-          const failedCount = results.length - sentCount;
-
-          return jsonResponse(request, env, { ok: true, sentCount, failedCount });
+          return jsonResponse(request, env, { ok: true, queued: true });
         } catch {
           return jsonResponse(request, env, { error: 'Gagal mengirim notifikasi.' }, 500);
         }

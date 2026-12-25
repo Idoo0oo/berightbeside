@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { isUnregisteredFcmResponse } from '../src/fcm';
 import {
+  buildPhotoUploadCommitBody,
+  computeCoupleNextNudgeDueAtIso,
   extractFcmTokenEntries,
   extractFcmTokens,
   extractMemberUids,
@@ -11,8 +13,10 @@ import {
   parseClockParts,
   parseCoupleDocument,
   parseUserNudgeProfile,
+  pickEarliestNextNudgeDueAtIso,
   type FirestoreDocument,
 } from '../src/firestore_rest';
+import { checkRateLimit, resetInMemoryRateLimitsForTests } from '../src/rate_limit';
 
 describe('Document ID path-traversal validation', () => {
   it('accepts safe Firestore IDs and rejects traversal payloads', () => {
@@ -208,5 +212,105 @@ describe('Firestore REST parsers', () => {
     expect(normalizeFeedbackCategory('IDE')).toBe('ide');
     expect(normalizeFeedbackCategory('bug')).toBe('bug');
     expect(normalizeFeedbackCategory('random')).toBe('lainnya');
+  });
+
+  it('builds a single atomic Firestore :commit payload for photo uploads', () => {
+    const body = buildPhotoUploadCommitBody('berightbeside', {
+      coupleId: 'cpl_1',
+      photoId: 'p_123',
+      eventId: 'ev_123',
+      senderUid: 'u1',
+      senderName: 'Ditto',
+      caption: 'Lagi ngopi',
+      format: 'jpg',
+      byteSize: 42000,
+      dateKey: '2026-12-25',
+      nowIso: '2026-12-25T03:00:00.000Z',
+      expiresAtIso: '2027-01-01T03:00:00.000Z',
+      nextNudgeDueAtIso: '2026-12-25T05:00:00.000Z',
+    });
+
+    expect(body.writes).toHaveLength(3);
+    const serialized = JSON.stringify(body.writes);
+    expect(serialized).toContain('couples/cpl_1/photos/p_123');
+    expect(serialized).toContain('couples/cpl_1/events/ev_123');
+    expect(serialized).toContain('nextNudgeDueAt');
+  });
+
+  it('computes earliest nextNudgeDueAt for indexed Cron queries', () => {
+    const nowMs = Date.parse('2026-12-25T10:00:00.000Z');
+    const couple = parseCoupleDocument({
+      name: 'projects/berightbeside/databases/(default)/documents/couples/cpl_due',
+      fields: {
+        memberUids: {
+          arrayValue: {
+            values: [{ stringValue: 'u1' }, { stringValue: 'u2' }],
+          },
+        },
+        members: {
+          mapValue: {
+            fields: {
+              u1: {
+                mapValue: {
+                  fields: {
+                    mode: { stringValue: 'heads_up' },
+                    etaAt: { timestampValue: '2026-12-25T11:00:00.000Z' },
+                    lastCheckInAt: { timestampValue: '2026-12-25T09:30:00.000Z' },
+                    nudgeLevel: { integerValue: '0' },
+                  },
+                },
+              },
+              u2: {
+                mapValue: {
+                  fields: {
+                    mode: { stringValue: 'idle' },
+                    lastCheckInAt: { timestampValue: '2026-12-25T09:00:00.000Z' },
+                    nudgeLevel: { integerValue: '0' },
+                    nudgePrefs: {
+                      mapValue: {
+                        fields: {
+                          idleNudgeEnabled: { booleanValue: true },
+                          idleNudgeHours: { integerValue: '4' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // u1 heads_up ETA 11:00 + 5m = 11:05 is earlier than u2 idle 09:00 + 4h = 13:00
+    expect(computeCoupleNextNudgeDueAtIso(couple, nowMs)).toBe(
+      '2026-12-25T11:05:00.000Z'
+    );
+
+    // Preserves partner's earlier due time instead of overwriting with a later candidate
+    const partnerDueMs = Date.parse('2026-12-25T11:05:00.000Z');
+    const laterCandidateMs = Date.parse('2026-12-25T12:30:00.000Z');
+    expect(pickEarliestNextNudgeDueAtIso(partnerDueMs, laterCandidateMs)).toBe(
+      '2026-12-25T11:05:00.000Z'
+    );
+    expect(pickEarliestNextNudgeDueAtIso(null, laterCandidateMs)).toBe(
+      '2026-12-25T12:30:00.000Z'
+    );
+  });
+
+  it('enforces fixed-window edge rate limiting cleanly', async () => {
+    resetInMemoryRateLimitsForTests();
+    const t0 = 1_700_000_000_000;
+    const r1 = await checkRateLimit({ bucket: 'pair_join', key: 'u1', limit: 2, windowSeconds: 60, nowMs: t0 });
+    const r2 = await checkRateLimit({ bucket: 'pair_join', key: 'u1', limit: 2, windowSeconds: 60, nowMs: t0 + 1000 });
+    const r3 = await checkRateLimit({ bucket: 'pair_join', key: 'u1', limit: 2, windowSeconds: 60, nowMs: t0 + 2000 });
+    const rNextWindow = await checkRateLimit({ bucket: 'pair_join', key: 'u1', limit: 2, windowSeconds: 60, nowMs: t0 + 65_000 });
+
+    expect(r1.allowed).toBe(true);
+    expect(r2.allowed).toBe(true);
+    expect(r3.allowed).toBe(false);
+    expect(r3.retryAfterSeconds).toBeGreaterThan(0);
+    expect(rNextWindow.allowed).toBe(true);
   });
 });

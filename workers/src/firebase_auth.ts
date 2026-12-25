@@ -1,3 +1,4 @@
+import { cacheKeyUrl, edgeCacheGetJson, edgeCachePutJson } from './edge_cache';
 import type { Env } from './types';
 
 interface GoogleJwk {
@@ -16,6 +17,8 @@ interface VerifiedFirebaseUser {
 
 const GOOGLE_JWKS_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const JWKS_EDGE_CACHE_KEY = cacheKeyUrl('/google-jwks-v1');
+const JWKS_TTL_SECONDS = 60 * 60;
 const JWKS_FORCE_REFRESH_COOLDOWN_MS = 60 * 1000;
 
 let cachedJwks: { keys: GoogleJwk[]; expiresAtMs: number } | null = null;
@@ -41,6 +44,20 @@ async function fetchGoogleJwks(forceRefresh = false): Promise<GoogleJwk[]> {
   if (!forceRefresh && cachedJwks && Date.now() < cachedJwks.expiresAtMs) {
     return cachedJwks.keys;
   }
+
+  if (!forceRefresh) {
+    const edgeCached = await edgeCacheGetJson<{ keys?: GoogleJwk[] }>(
+      JWKS_EDGE_CACHE_KEY
+    );
+    if (edgeCached?.keys && edgeCached.keys.length > 0) {
+      cachedJwks = {
+        keys: edgeCached.keys,
+        expiresAtMs: Date.now() + JWKS_TTL_SECONDS * 1000,
+      };
+      return edgeCached.keys;
+    }
+  }
+
   const response = await fetch(GOOGLE_JWKS_URL);
   if (!response.ok) {
     throw new Error(`Failed to fetch Google JWKS (${response.status})`);
@@ -49,8 +66,9 @@ async function fetchGoogleJwks(forceRefresh = false): Promise<GoogleJwk[]> {
   const keys = data.keys ?? [];
   cachedJwks = {
     keys,
-    expiresAtMs: Date.now() + 60 * 60 * 1000,
+    expiresAtMs: Date.now() + JWKS_TTL_SECONDS * 1000,
   };
+  await edgeCachePutJson(JWKS_EDGE_CACHE_KEY, { keys }, JWKS_TTL_SECONDS);
   return keys;
 }
 
@@ -91,7 +109,6 @@ export async function verifyFirebaseIdToken(
     let jwks = await fetchGoogleJwks(false);
     let jwk = jwks.find((k) => k.kid === header.kid);
     if (!jwk && Date.now() - lastForceRefreshMs >= JWKS_FORCE_REFRESH_COOLDOWN_MS) {
-      // Retry once with fresh JWKS in case Google rotated signing keys (rate-limited by cooldown)
       lastForceRefreshMs = Date.now();
       jwks = await fetchGoogleJwks(true);
       jwk = jwks.find((k) => k.kid === header.kid);

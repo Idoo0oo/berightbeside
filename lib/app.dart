@@ -299,6 +299,7 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
 
   void _onReadyHome() {
     _homeIsReady = true;
+    unawaited(ref.read(coupleSyncRepositoryProvider).prewarmWorker());
     if (_pendingExtendDeepLink) {
       _pendingExtendDeepLink = false;
       _openExtendSheetModal();

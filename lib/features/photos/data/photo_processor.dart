@@ -57,6 +57,14 @@ Uint8List _encodePolaroidSquareJpeg(_PolaroidEncodeTask task) {
   return Uint8List.fromList(img.encodeJpg(resized, quality: 40));
 }
 
+bool _isCompactJpeg(Uint8List bytes) {
+  return bytes.lengthInBytes >= 12 &&
+      bytes.lengthInBytes <= polaroidMaxUploadBytes &&
+      bytes[0] == 0xff &&
+      bytes[1] == 0xd8 &&
+      bytes[2] == 0xff;
+}
+
 /// Crops to 1:1 Polaroid square, bakes EXIF orientation, resizes to 720x720,
 /// and compresses to <= 340 KB JPEG inside a background isolate on native mobile
 /// so the UI thread stays smooth.
@@ -64,6 +72,11 @@ Future<Uint8List> preparePolaroidJpeg(
   Uint8List rawBytes, {
   bool flipHorizontal = false,
 }) async {
+  // Fast path on Web: canvas capture already produces a <= 340KB square JPEG,
+  // avoiding expensive synchronous pure-Dart JPEG decode/encode on JS main thread.
+  if (kIsWeb && !flipHorizontal && _isCompactJpeg(rawBytes)) {
+    return rawBytes;
+  }
   final task = _PolaroidEncodeTask(
     rawBytes: rawBytes,
     flipHorizontal: flipHorizontal,

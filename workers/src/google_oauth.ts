@@ -1,3 +1,4 @@
+import { cacheKeyUrl, edgeCacheGetJson, edgeCachePutJson } from './edge_cache';
 import type { Env } from './types';
 
 export const GOOGLE_COMBINED_SCOPES = [
@@ -8,6 +9,7 @@ export const GOOGLE_COMBINED_SCOPES = [
 export const IDENTITY_TOOLKIT_SCOPE =
   'https://www.googleapis.com/auth/identitytoolkit';
 
+const OAUTH_TTL_SECONDS = 50 * 60;
 const tokenCache = new Map<string, { token: string; expiresAtMs: number }>();
 const inFlightCache = new Map<string, Promise<string>>();
 
@@ -72,7 +74,7 @@ async function exchangeOAuthToken(env: Env, scopes: string[]): Promise<string> {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      grant_type: 'urn:ietf:params:oauth:jwt-bearer',
       assertion,
     }),
   });
@@ -106,18 +108,31 @@ export async function getGoogleAccessToken(
     return existingInFlight;
   }
 
-  const pending = exchangeOAuthToken(env, sortedScopes)
-    .then((token) => {
-      // Cache for 50 minutes (Google access tokens expire after 60 minutes)
+  const edgeKey = cacheKeyUrl(`/oauth/${encodeURIComponent(scopeKey)}`);
+  const pending = (async () => {
+    const edgeCached = await edgeCacheGetJson<{ token?: string; expiresAtMs?: number }>(
+      edgeKey
+    );
+    if (
+      edgeCached?.token &&
+      typeof edgeCached.expiresAtMs === 'number' &&
+      Date.now() < edgeCached.expiresAtMs - 30_000
+    ) {
       tokenCache.set(scopeKey, {
-        token,
-        expiresAtMs: Date.now() + 50 * 60 * 1000,
+        token: edgeCached.token,
+        expiresAtMs: edgeCached.expiresAtMs,
       });
-      return token;
-    })
-    .finally(() => {
-      inFlightCache.delete(scopeKey);
-    });
+      return edgeCached.token;
+    }
+
+    const token = await exchangeOAuthToken(env, sortedScopes);
+    const expiresAtMs = Date.now() + OAUTH_TTL_SECONDS * 1000;
+    tokenCache.set(scopeKey, { token, expiresAtMs });
+    await edgeCachePutJson(edgeKey, { token, expiresAtMs }, OAUTH_TTL_SECONDS);
+    return token;
+  })().finally(() => {
+    inFlightCache.delete(scopeKey);
+  });
 
   inFlightCache.set(scopeKey, pending);
   return pending;

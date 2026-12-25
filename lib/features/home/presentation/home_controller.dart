@@ -239,6 +239,8 @@ class HomeController extends Notifier<HomeState> {
               uid: ctx.uid,
               displayName: ctx.displayName,
               preset: preset,
+              partnerEtaAt: state.partnerStatus.etaAt,
+              partnerUpdatedAt: state.partnerStatus.updatedAt,
             )
             .catchError((_) {
           _reportSyncError('Koneksi lagi putus. Kabar belum terkirim, coba lagi ya.');
@@ -297,6 +299,8 @@ class HomeController extends Notifier<HomeState> {
               eta: eta,
               note: cleanNote,
               isExtend: isExtend,
+              partnerEtaAt: state.partnerStatus.etaAt,
+              partnerUpdatedAt: state.partnerStatus.updatedAt,
             )
             .catchError((_) {
           _reportSyncError('Koneksi lagi putus. Status sibuk belum tersimpan.');
@@ -361,6 +365,8 @@ class HomeController extends Notifier<HomeState> {
               displayName: ctx.displayName,
               replyText: replyText,
               pushEmoji: pushEmoji,
+              partnerEtaAt: state.partnerStatus.etaAt,
+              partnerUpdatedAt: state.partnerStatus.updatedAt,
             )
             .catchError((_) {
           _reportSyncError('Koneksi lagi putus. Balasan belum terkirim.');

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:kabar/core/config/app_config.dart';
+import 'package:kabar/features/photos/data/photo_disk_cache.dart';
 import 'package:kabar/features/photos/domain/photo_models.dart';
 
 class PhotoRepository {
@@ -24,6 +26,7 @@ class PhotoRepository {
 
   void clearMemoryCache() {
     _memoryCache.clear();
+    unawaited(clearPhotoDiskCache());
   }
 
   void dispose() {
@@ -85,19 +88,34 @@ class PhotoRepository {
   }) async {
     final cached = getCachedBytes(coupleId, photoId);
     if (cached != null) return cached;
-    if (!isReady) return null;
 
     final key = _cacheKey(coupleId, photoId);
     final existing = _inFlight[key];
     if (existing != null) return existing;
 
-    final future = _fetchPhotoBytesNetwork(coupleId: coupleId, photoId: photoId);
+    final future = _fetchPhotoBytesWithDiskCache(
+      coupleId: coupleId,
+      photoId: photoId,
+    );
     _inFlight[key] = future;
     try {
       return await future;
     } finally {
       _inFlight.remove(key);
     }
+  }
+
+  Future<Uint8List?> _fetchPhotoBytesWithDiskCache({
+    required String coupleId,
+    required String photoId,
+  }) async {
+    final diskBytes = await readPhotoFromDiskCache(coupleId, photoId);
+    if (diskBytes != null && diskBytes.isNotEmpty) {
+      _putCache(coupleId, photoId, diskBytes);
+      return diskBytes;
+    }
+    if (!isReady) return null;
+    return _fetchPhotoBytesNetwork(coupleId: coupleId, photoId: photoId);
   }
 
   Future<Uint8List?> _fetchPhotoBytesNetwork({
@@ -120,6 +138,7 @@ class PhotoRepository {
       return null;
     }
     _putCache(coupleId, photoId, response.bodyBytes);
+    unawaited(writePhotoToDiskCache(coupleId, photoId, response.bodyBytes));
     return response.bodyBytes;
   }
 
@@ -181,6 +200,7 @@ class PhotoRepository {
     }
 
     _putCache(coupleId, photoId, jpegBytes);
+    unawaited(writePhotoToDiskCache(coupleId, photoId, jpegBytes));
     return PolaroidPhoto.fromMap(
       id: photoId,
       coupleId: coupleId,
@@ -209,6 +229,7 @@ class PhotoRepository {
       throw StateError('Belum berhasil hapus foto. Coba lagi ya.');
     }
     _memoryCache.remove(_cacheKey(coupleId, photoId));
+    unawaited(deletePhotoFromDiskCache(coupleId, photoId));
   }
 }
 

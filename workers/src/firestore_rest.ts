@@ -1,8 +1,15 @@
 import {
+  coupleMembersCacheKey,
+  edgeCacheDelete,
+  edgeCacheGetJson,
+  edgeCachePutJson,
+} from './edge_cache';
+import {
   getGoogleAccessToken,
   GOOGLE_COMBINED_SCOPES,
   IDENTITY_TOOLKIT_SCOPE,
 } from './google_oauth';
+import { maxNudgeLevelForIntensity } from './nudge_policy';
 import type { Env, NudgeIntensity, QuietHoursConfig } from './types';
 
 export class FirestorePreconditionError extends Error {
@@ -69,6 +76,13 @@ export interface ParsedCoupleDoc {
   coupleId: string;
   memberUids: string[];
   members: Record<string, ParsedMemberState>;
+  nextNudgeDueAtMs: number | null;
+}
+
+export interface CachedCoupleMembers {
+  memberUids: string[];
+  latestPhotoCreatedAtMs: number | null;
+  nextNudgeDueAtMs: number | null;
 }
 
 export interface ParsedUserNudgeProfile {
@@ -215,7 +229,8 @@ export function parseCoupleDocument(doc: FirestoreDocument): ParsedCoupleDoc {
     };
   }
 
-  return { coupleId, memberUids, members };
+  const nextNudgeDueAtMs = parseTimestampMs(doc.fields?.nextNudgeDueAt);
+  return { coupleId, memberUids, members, nextNudgeDueAtMs };
 }
 
 export function parseUserNudgeProfile(
@@ -334,18 +349,240 @@ export async function patchDocumentFields(
   await response.body?.cancel();
 }
 
+const COUPLE_MEMBERS_CACHE_TTL_SECONDS = 60;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/**
+ * Picks the earlier timestamp between an existing couple `nextNudgeDueAt`
+ * and a new member's candidate due time so one member's check-in/photo
+ * never delays the partner's already-sooner nudge schedule.
+ */
+export function pickEarliestNextNudgeDueAtIso(
+  existingDueMs: number | null,
+  candidateDueMs: number
+): string {
+  if (existingDueMs !== null && existingDueMs < candidateDueMs) {
+    return new Date(existingDueMs).toISOString();
+  }
+  return new Date(candidateDueMs).toISOString();
+}
+
+export async function invalidateCoupleMembersCache(coupleId: string): Promise<void> {
+  if (!isValidDocId(coupleId)) return;
+  await edgeCacheDelete(coupleMembersCacheKey(coupleId));
+}
+
+export async function getCachedCoupleMembers(
+  env: Env,
+  accessToken: string,
+  coupleId: string
+): Promise<CachedCoupleMembers | null> {
+  if (!isValidDocId(coupleId)) return null;
+  const key = coupleMembersCacheKey(coupleId);
+  const cached = await edgeCacheGetJson<CachedCoupleMembers>(key);
+  if (cached && Array.isArray(cached.memberUids)) {
+    return {
+      memberUids: cached.memberUids,
+      latestPhotoCreatedAtMs: cached.latestPhotoCreatedAtMs ?? null,
+      nextNudgeDueAtMs: cached.nextNudgeDueAtMs ?? null,
+    };
+  }
+
+  const coupleDoc = await getDocument(env, accessToken, 'couples', coupleId);
+  if (!coupleDoc) return null;
+
+  const entry: CachedCoupleMembers = {
+    memberUids: extractMemberUids(coupleDoc),
+    latestPhotoCreatedAtMs: parseTimestampMs(
+      coupleDoc.fields?.latestPhoto?.mapValue?.fields?.createdAt
+    ),
+    nextNudgeDueAtMs: parseTimestampMs(coupleDoc.fields?.nextNudgeDueAt),
+  };
+  await edgeCachePutJson(key, entry, COUPLE_MEMBERS_CACHE_TTL_SECONDS);
+  return entry;
+}
+
+export async function resolvePartnerDeliveryProfile(
+  env: Env,
+  accessToken: string,
+  partnerUid: string
+): Promise<{
+  tokenEntries: FcmTokenEntry[];
+  isReceiverPaused: boolean;
+}> {
+  if (!isValidDocId(partnerUid)) {
+    return { tokenEntries: [], isReceiverPaused: false };
+  }
+  const partnerDoc = await getDocument(env, accessToken, 'users', partnerUid);
+  if (!partnerDoc) {
+    return { tokenEntries: [], isReceiverPaused: false };
+  }
+  const profile = parseUserNudgeProfile(partnerUid, partnerDoc);
+  const isReceiverPaused =
+    profile.pausedUntilMs !== null && Date.now() < profile.pausedUntilMs;
+  return {
+    tokenEntries: profile.tokenEntries,
+    isReceiverPaused,
+  };
+}
+
+/**
+ * Computes the earliest timestamp (ms) when a member could plausibly need
+ * their next automated nudge. Used to index `couples.nextNudgeDueAt` so Cron
+ * queries only due couples instead of full-scanning the entire collection.
+ */
+export function computeMemberNextNudgeDueMs(
+  member: ParsedMemberState,
+  nowMs: number
+): number | null {
+  if (member.lastCheckInMs === null) return null;
+  const prefs = member.nudgePrefs;
+  if (prefs?.hasPushTokens === false) return null;
+
+  const maxLevel = maxNudgeLevelForIntensity(prefs?.intensity);
+  if (member.nudgeLevel >= maxLevel) return null;
+
+  const pausedUntil = prefs?.pausedUntilMs ?? null;
+  let candidateMs: number | null = null;
+
+  if (member.mode === 'heads_up' && member.etaMs !== null) {
+    if (member.nudgeLevel === 0) {
+      candidateMs = member.etaMs + 5 * MINUTE_MS;
+    } else if (member.nudgeLevel === 1) {
+      candidateMs = Math.max(
+        member.etaMs + 45 * MINUTE_MS,
+        (member.lastNudgeMs ?? nowMs) + 35 * MINUTE_MS
+      );
+    } else {
+      candidateMs = Math.max(
+        member.etaMs + 120 * MINUTE_MS,
+        (member.lastNudgeMs ?? nowMs) + 75 * MINUTE_MS
+      );
+    }
+  } else if (prefs?.idleNudgeEnabled !== false) {
+    const idleHours = Math.max(2, Math.min(8, Math.round(prefs?.idleNudgeHours ?? 4)));
+    const baseMs = member.lastCheckInMs + idleHours * HOUR_MS;
+    if (member.nudgeLevel === 0) {
+      candidateMs = baseMs;
+    } else if (member.nudgeLevel === 1) {
+      candidateMs = Math.max(
+        baseMs + 90 * MINUTE_MS,
+        (member.lastNudgeMs ?? nowMs) + 75 * MINUTE_MS
+      );
+    } else {
+      candidateMs = Math.max(
+        baseMs + 240 * MINUTE_MS,
+        (member.lastNudgeMs ?? nowMs) + 120 * MINUTE_MS
+      );
+    }
+  }
+
+  if (candidateMs === null) return null;
+  if (pausedUntil !== null && pausedUntil > candidateMs) {
+    candidateMs = pausedUntil;
+  }
+  return candidateMs;
+}
+
+export function computeCoupleNextNudgeDueAtIso(
+  couple: ParsedCoupleDoc,
+  nowMs: number
+): string | null {
+  let earliestMs: number | null = null;
+  for (const uid of couple.memberUids) {
+    const member = couple.members[uid];
+    if (!member) continue;
+    const dueMs = computeMemberNextNudgeDueMs(member, nowMs);
+    if (dueMs === null) continue;
+    if (earliestMs === null || dueMs < earliestMs) {
+      earliestMs = dueMs;
+    }
+  }
+  if (earliestMs === null) return null;
+  // Never schedule in the immediate past loop when already evaluated (e.g. quiet hours active)
+  const safeMs = earliestMs <= nowMs ? nowMs + 30 * MINUTE_MS : earliestMs;
+  return new Date(safeMs).toISOString();
+}
+
+export async function queryCouplesDueForNudge(
+  env: Env,
+  accessToken: string,
+  nowIso: string,
+  limit = 20
+): Promise<ParsedCoupleDoc[]> {
+  const safeLimit = Math.max(1, Math.min(50, Math.round(limit)));
+  const url = `${docBaseUrl(env)}:runQuery`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'couples' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'nextNudgeDueAt' },
+            op: 'LESS_THAN_OR_EQUAL',
+            value: { timestampValue: nowIso },
+          },
+        },
+        orderBy: [{ field: { fieldPath: 'nextNudgeDueAt' }, direction: 'ASCENDING' }],
+        limit: safeLimit,
+      },
+    }),
+  });
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Firestore due couples query failed (${response.status}): ${errText}`);
+  }
+  const rows = (await response.json()) as Array<{ document?: FirestoreDocument }>;
+  const couples: ParsedCoupleDoc[] = [];
+  for (const row of rows) {
+    if (row.document) {
+      couples.push(parseCoupleDocument(row.document));
+    }
+  }
+  return couples;
+}
+
+export async function patchCoupleNextNudgeDueAt(
+  env: Env,
+  accessToken: string,
+  coupleId: string,
+  nextNudgeDueAtIso: string | null
+): Promise<void> {
+  if (!isValidDocId(coupleId)) return;
+  await patchDocumentFields(
+    env,
+    accessToken,
+    'couples',
+    coupleId,
+    ['nextNudgeDueAt'],
+    {
+      nextNudgeDueAt: nextNudgeDueAtIso
+        ? { timestampValue: nextNudgeDueAtIso }
+        : { nullValue: null },
+    }
+  );
+}
+
 export async function listAllCouples(
   env: Env,
   accessToken: string,
-  maxPages = 10
+  maxPages = 10,
+  pageSize = 100
 ): Promise<ParsedCoupleDoc[]> {
   const couples: ParsedCoupleDoc[] = [];
   let pageToken: string | undefined;
+  const clampedPageSize = Math.max(1, Math.min(100, pageSize));
 
   for (let page = 0; page < maxPages; page += 1) {
     const query = pageToken
-      ? `?pageSize=100&pageToken=${encodeURIComponent(pageToken)}`
-      : '?pageSize=100';
+      ? `?pageSize=${clampedPageSize}&pageToken=${encodeURIComponent(pageToken)}`
+      : `?pageSize=${clampedPageSize}`;
     const url = `${docBaseUrl(env)}/couples${query}`;
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -738,6 +975,7 @@ export async function joinCoupleWithInviteCode(
     }
   );
 
+  await invalidateCoupleMembersCache(coupleId);
   return { ok: true, coupleId };
 }
 
@@ -784,6 +1022,7 @@ export async function unpairCoupleForUser(
       )
     ),
     deleteDocument(env, accessToken, 'couples', coupleId),
+    invalidateCoupleMembersCache(coupleId),
   ]);
 
   return { ok: true, unpaired: true, cleanedCoupleId: coupleId };
@@ -796,6 +1035,161 @@ export interface StoredCouplePhotoMeta {
   caption: string;
   format: 'jpg' | 'webp';
   createdAtIso: string;
+}
+
+export interface PhotoUploadBatchParams {
+  coupleId: string;
+  photoId: string;
+  eventId: string;
+  senderUid: string;
+  senderName: string;
+  caption: string;
+  format: 'jpg' | 'webp';
+  byteSize: number;
+  dateKey: string;
+  nowIso: string;
+  expiresAtIso: string;
+  nextNudgeDueAtIso: string;
+}
+
+/**
+ * Builds an atomic Firestore REST `documents:commit` payload that writes
+ * photos/{photoId}, updates couples/{coupleId}, and creates events/{eventId}
+ * in a SINGLE HTTP round-trip (replacing 3 separate writes across 2 serial steps).
+ */
+export function buildPhotoUploadCommitBody(
+  projectId: string,
+  params: PhotoUploadBatchParams
+): { writes: unknown[] } {
+  const root = `projects/${projectId}/databases/(default)/documents`;
+  const couplePath = `${root}/couples/${params.coupleId}`;
+  const photoPath = `${couplePath}/photos/${params.photoId}`;
+  const eventPath = `${couplePath}/events/${params.eventId}`;
+
+  return {
+    writes: [
+      {
+        update: {
+          name: photoPath,
+          fields: {
+            senderUid: { stringValue: params.senderUid },
+            senderName: { stringValue: params.senderName },
+            caption: { stringValue: params.caption },
+            format: { stringValue: params.format },
+            byteSize: { integerValue: String(params.byteSize) },
+            createdAt: { timestampValue: params.nowIso },
+          },
+        },
+      },
+      {
+        update: {
+          name: couplePath,
+          fields: {
+            latestPhoto: {
+              mapValue: {
+                fields: {
+                  id: { stringValue: params.photoId },
+                  senderUid: { stringValue: params.senderUid },
+                  senderName: { stringValue: params.senderName },
+                  caption: { stringValue: params.caption },
+                  format: { stringValue: params.format },
+                  createdAt: { timestampValue: params.nowIso },
+                },
+              },
+            },
+            members: {
+              mapValue: {
+                fields: {
+                  [params.senderUid]: {
+                    mapValue: {
+                      fields: {
+                        lastCheckInAt: { timestampValue: params.nowIso },
+                        nudgeLevel: { integerValue: '0' },
+                        nudgeReason: { nullValue: null },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            pet: {
+              mapValue: {
+                fields: {
+                  mood: { stringValue: 'happy' },
+                  vitality: { integerValue: '94' },
+                  lastInteractionAt: { timestampValue: params.nowIso },
+                },
+              },
+            },
+            nextNudgeDueAt: { timestampValue: params.nextNudgeDueAtIso },
+          },
+        },
+        updateMask: {
+          fieldPaths: [
+            'latestPhoto',
+            `members.${params.senderUid}.lastCheckInAt`,
+            `members.${params.senderUid}.nudgeLevel`,
+            `members.${params.senderUid}.nudgeReason`,
+            'pet.mood',
+            'pet.vitality',
+            'pet.lastInteractionAt',
+            'nextNudgeDueAt',
+          ],
+        },
+      },
+      {
+        update: {
+          name: eventPath,
+          fields: {
+            actorUid: { stringValue: params.senderUid },
+            actorName: { stringValue: params.senderName },
+            type: { stringValue: 'photo' },
+            emoji: { stringValue: 'camera' },
+            text: {
+              stringValue: params.caption
+                ? `Kirim Polaroid: ${params.caption}`
+                : 'Kirim Polaroid baru',
+            },
+            etaAt: { nullValue: null },
+            dateKey: { stringValue: params.dateKey },
+            expiresAt: { timestampValue: params.expiresAtIso },
+            createdAt: { timestampValue: params.nowIso },
+          },
+        },
+      },
+    ],
+  };
+}
+
+export async function commitPhotoUploadBatch(
+  env: Env,
+  accessToken: string,
+  params: PhotoUploadBatchParams
+): Promise<void> {
+  if (
+    !isValidDocId(params.coupleId) ||
+    !isValidDocId(params.photoId) ||
+    !isValidDocId(params.eventId) ||
+    !isValidDocId(params.senderUid)
+  ) {
+    throw new Error('Invalid IDs for photo upload batch');
+  }
+
+  const url = `${docBaseUrl(env)}:commit`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(buildPhotoUploadCommitBody(env.FIREBASE_PROJECT_ID, params)),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Firestore atomic photo commit failed (${response.status}): ${errText}`);
+  }
+  await response.body?.cancel();
 }
 
 export async function createCouplePhotoDoc(

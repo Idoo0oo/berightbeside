@@ -9,12 +9,20 @@ import {
   type SupportedImageFormat,
   uploadAuthenticatedPhoto,
 } from './cloudinary';
+import {
+  coupleMembersCacheKey,
+  edgeCacheDelete,
+  edgeCacheGetBinary,
+  edgeCachePutBinary,
+  edgeCachePutJson,
+  photoCacheKey,
+} from './edge_cache';
 import { sendFcmNotification } from './fcm';
 import {
   cleanupCoupleEvents,
-  createCoupleEventDoc,
-  createCouplePhotoDoc,
+  commitPhotoUploadBatch,
   deleteCouplePhotoDoc,
+  getCachedCoupleMembers,
   getCouplePhotoDoc,
   getDocument,
   getLatestCouplePhoto,
@@ -22,12 +30,16 @@ import {
   isValidDocId,
   listCouplePhotos,
   patchCoupleLatestPhoto,
+  pickEarliestNextNudgeDueAtIso,
   pruneDeviceToken,
-  resolvePartnerPushTarget,
+  resolvePartnerDeliveryProfile,
   stripHtmlTags,
 } from './firestore_rest';
 import { getGoogleAccessToken, GOOGLE_COMBINED_SCOPES } from './google_oauth';
 import type { Env } from './types';
+
+const PHOTO_EDGE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days (photoId is immutable)
+const COUPLE_MEMBERS_TTL_SECONDS = 60;
 
 export interface ParsedPhotoRoute {
   coupleId: string;
@@ -43,14 +55,14 @@ export function parsePhotoRoute(pathname: string): ParsedPhotoRoute | null {
   return { coupleId, photoId };
 }
 
-function generatePhotoId(nowMs = Date.now()): string {
+function generateRandomId(prefix: string, nowMs = Date.now()): string {
   const randBytes = new Uint8Array(6);
   crypto.getRandomValues(randBytes);
   let suffix = '';
   for (let i = 0; i < randBytes.length; i += 1) {
     suffix += randBytes[i].toString(16).padStart(2, '0');
   }
-  return `p_${nowMs}_${suffix}`;
+  return `${prefix}_${nowMs}_${suffix}`;
 }
 
 function todayDateKeyForOffset(nowMs = Date.now(), offsetMinutes = 420): string {
@@ -120,13 +132,14 @@ export async function handlePhotoUpload(
     );
   }
 
-  const resolved = await resolvePartnerPushTarget(env, coupleId, uid);
-  if (!resolved.authorized) {
+  const accessToken = await getGoogleAccessToken(env, GOOGLE_COMBINED_SCOPES);
+  const membership = await getCachedCoupleMembers(env, accessToken, coupleId);
+  if (!membership || !membership.memberUids.includes(uid)) {
     return json({ error: 'Kamu nggak punya akses ke foto ini.' }, 403);
   }
   if (
-    resolved.latestPhotoCreatedAtMs !== null &&
-    Date.now() - resolved.latestPhotoCreatedAtMs < 3000
+    membership.latestPhotoCreatedAtMs !== null &&
+    Date.now() - membership.latestPhotoCreatedAtMs < 3000
   ) {
     return json(
       { error: 'Tunggu sebentar sebelum kirim foto berikutnya ya.' },
@@ -138,11 +151,16 @@ export async function handlePhotoUpload(
   const senderName = stripHtmlTags(rawDisplayName).slice(0, 32) || 'Pasangan';
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const photoId = generatePhotoId(nowMs);
+  const photoId = generateRandomId('p', nowMs);
+  const eventId = generateRandomId('ev', nowMs);
   const publicId = buildCouplePhotoPublicId(coupleId, photoId);
+  const nextNudgeDueAtIso = pickEarliestNextNudgeDueAtIso(
+    membership.nextNudgeDueAtMs,
+    nowMs + 2 * 60 * 60 * 1000
+  );
+  const nextNudgeDueAtMs = Date.parse(nextNudgeDueAtIso);
 
   let uploadedToCloudinary = false;
-  let createdPhotoDoc = false;
   try {
     await uploadAuthenticatedPhoto(cloudinary, {
       publicId,
@@ -151,95 +169,94 @@ export async function handlePhotoUpload(
     });
     uploadedToCloudinary = true;
 
-    await createCouplePhotoDoc(env, resolved.accessToken, {
+    // Single atomic Firestore :commit writes photo doc + couple metadata + journal event in 1 RTT
+    await commitPhotoUploadBatch(env, accessToken, {
       coupleId,
       photoId,
+      eventId,
       senderUid: uid,
       senderName,
       caption,
       format,
       byteSize: bytes.byteLength,
-      createdAtIso: nowIso,
+      dateKey: todayDateKeyForOffset(nowMs, rawTzOffset),
+      nowIso,
+      expiresAtIso: new Date(nowMs + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      nextNudgeDueAtIso,
     });
-    createdPhotoDoc = true;
 
-    await Promise.all([
-      patchCoupleLatestPhoto(env, resolved.accessToken, {
-        coupleId,
-        senderUid: uid,
-        latestPhoto: {
-          id: photoId,
-          senderUid: uid,
-          senderName,
-          caption,
-          format,
-          createdAtIso: nowIso,
-        },
-        nowIso,
-      }),
-      createCoupleEventDoc(env, resolved.accessToken, {
-        coupleId,
-        actorUid: uid,
-        actorName: senderName,
-        type: 'photo',
-        emoji: 'camera',
-        text: caption ? `Kirim Polaroid: ${caption}` : 'Kirim Polaroid baru',
-        dateKey: todayDateKeyForOffset(nowMs, rawTzOffset),
-        nowIso,
-        expiresAtIso: new Date(nowMs + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      }),
-    ]);
+    const partnerUid = membership.memberUids.find((id) => id !== uid) ?? null;
 
-    if (!resolved.isReceiverPaused && resolved.tokenEntries.length > 0) {
-      const pushTitle = `${senderName} kirim foto`;
-      const pushBody = caption || 'Ketuk buat lihat.';
-      const partnerUid = resolved.partnerUid;
+    // Background tasks: pre-warm edge cache for instant partner GET, update cooldown cache, & push FCM
+    ctx.waitUntil(
+      (async () => {
+        await Promise.all([
+          edgeCachePutBinary(
+            photoCacheKey(coupleId, photoId),
+            bytes,
+            contentTypeForFormat(format),
+            PHOTO_EDGE_CACHE_TTL_SECONDS
+          ),
+          edgeCachePutJson(
+            coupleMembersCacheKey(coupleId),
+            {
+              memberUids: membership.memberUids,
+              latestPhotoCreatedAtMs: nowMs,
+              nextNudgeDueAtMs,
+            },
+            COUPLE_MEMBERS_TTL_SECONDS
+          ),
+        ]);
 
-      ctx.waitUntil(
-        (async () => {
-          const results = await Promise.all(
-            resolved.tokenEntries.map(async (entry) => ({
-              entry,
-              result: await sendFcmNotification(env, {
-                token: entry.token,
-                title: pushTitle,
-                body: pushBody,
-                action: 'photo',
-                tag: `brb-photo-${photoId}`,
-                extraData: {
-                  type: 'photo',
-                  coupleId,
-                  photoId,
-                  senderUid: uid,
-                  senderName,
-                  caption,
-                  createdAtIso: nowIso,
-                },
-              }).catch(() => ({
-                ok: false,
-                status: 500,
-                body: '',
-                isUnregistered: false,
-              })),
-            }))
-          );
+        if (!partnerUid || !isValidDocId(partnerUid)) return;
+        const delivery = await resolvePartnerDeliveryProfile(
+          env,
+          accessToken,
+          partnerUid
+        );
+        if (delivery.isReceiverPaused || delivery.tokenEntries.length === 0) return;
 
-          const deadEntries = results.filter((r) => r.result.isUnregistered);
-          if (deadEntries.length > 0 && partnerUid) {
-            await Promise.all(
-              deadEntries.map((d) =>
-                pruneDeviceToken(
-                  env,
-                  resolved.accessToken,
-                  partnerUid,
-                  d.entry.deviceKey
-                ).catch(() => {})
+        const pushTitle = `${senderName} kirim foto`;
+        const pushBody = caption || 'Ketuk buat lihat.';
+        const results = await Promise.all(
+          delivery.tokenEntries.map(async (entry) => ({
+            entry,
+            result: await sendFcmNotification(env, {
+              token: entry.token,
+              title: pushTitle,
+              body: pushBody,
+              action: 'photo',
+              tag: `brb-photo-${photoId}`,
+              extraData: {
+                type: 'photo',
+                coupleId,
+                photoId,
+                senderUid: uid,
+                senderName,
+                caption,
+                createdAtIso: nowIso,
+              },
+            }).catch(() => ({
+              ok: false,
+              status: 500,
+              body: '',
+              isUnregistered: false,
+            })),
+          }))
+        );
+
+        const deadEntries = results.filter((r) => r.result.isUnregistered);
+        if (deadEntries.length > 0) {
+          await Promise.all(
+            deadEntries.map((d) =>
+              pruneDeviceToken(env, accessToken, partnerUid, d.entry.deviceKey).catch(
+                () => {}
               )
-            );
-          }
-        })()
-      );
-    }
+            )
+          );
+        }
+      })()
+    );
 
     return json({
       ok: true,
@@ -255,11 +272,6 @@ export async function handlePhotoUpload(
       },
     });
   } catch (err) {
-    if (createdPhotoDoc) {
-      await deleteCouplePhotoDoc(env, resolved.accessToken, coupleId, photoId).catch(
-        () => false
-      );
-    }
     if (uploadedToCloudinary) {
       await destroyAuthenticatedPhoto(cloudinary, publicId).catch(() => false);
     }
@@ -270,6 +282,7 @@ export async function handlePhotoUpload(
 
 export async function handlePhotoGet(
   env: Env,
+  ctx: ExecutionContext,
   uid: string,
   route: ParsedPhotoRoute,
   cors: Record<string, string>
@@ -286,9 +299,25 @@ export async function handlePhotoGet(
   }
 
   const accessToken = await getGoogleAccessToken(env, GOOGLE_COMBINED_SCOPES);
-  const coupleDoc = await getDocument(env, accessToken, 'couples', route.coupleId);
-  if (!coupleDoc || !extractMemberUids(coupleDoc).includes(uid)) {
+  const membership = await getCachedCoupleMembers(env, accessToken, route.coupleId);
+  if (!membership || !membership.memberUids.includes(uid)) {
     return json({ error: 'Kamu nggak punya akses ke foto ini.' }, 403);
+  }
+
+  // Fast path: serve immutable photo straight from Cloudflare Edge Cache (0 Firestore reads, 0 Cloudinary egress)
+  const cacheUrl = photoCacheKey(route.coupleId, route.photoId);
+  const cachedResp = await edgeCacheGetBinary(cacheUrl);
+  if (cachedResp) {
+    return new Response(cachedResp.body, {
+      status: 200,
+      headers: {
+        'Content-Type': cachedResp.headers.get('Content-Type') ?? 'image/jpeg',
+        'Cache-Control': 'private, max-age=604800, immutable',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Brb-Cache': 'HIT',
+        ...cors,
+      },
+    });
   }
 
   const photoDoc = await getCouplePhotoDoc(
@@ -314,12 +343,24 @@ export async function handlePhotoGet(
       return json({ error: 'Foto tidak tersedia di penyimpanan.' }, 404);
     }
 
-    return new Response(upstream.body, {
+    const bodyBuffer = await upstream.arrayBuffer();
+    const contentType = contentTypeForFormat(format);
+    ctx.waitUntil(
+      edgeCachePutBinary(
+        cacheUrl,
+        bodyBuffer,
+        contentType,
+        PHOTO_EDGE_CACHE_TTL_SECONDS
+      )
+    );
+
+    return new Response(bodyBuffer, {
       status: 200,
       headers: {
-        'Content-Type': contentTypeForFormat(format),
-        'Cache-Control': 'private, max-age=3600',
+        'Content-Type': contentType,
+        'Cache-Control': 'private, max-age=604800, immutable',
         'X-Content-Type-Options': 'nosniff',
+        'X-Brb-Cache': 'MISS',
         ...cors,
       },
     });
@@ -330,6 +371,7 @@ export async function handlePhotoGet(
 
 export async function handlePhotoDelete(
   env: Env,
+  ctx: ExecutionContext,
   uid: string,
   route: ParsedPhotoRoute,
   cors: Record<string, string>
@@ -350,10 +392,13 @@ export async function handlePhotoDelete(
   const publicId = buildCouplePhotoPublicId(route.coupleId, route.photoId);
 
   try {
-    if (cloudinary) {
-      await destroyAuthenticatedPhoto(cloudinary, publicId).catch(() => false);
-    }
-    await deleteCouplePhotoDoc(env, accessToken, route.coupleId, route.photoId);
+    await Promise.all([
+      cloudinary
+        ? destroyAuthenticatedPhoto(cloudinary, publicId).catch(() => false)
+        : Promise.resolve(false),
+      deleteCouplePhotoDoc(env, accessToken, route.coupleId, route.photoId),
+      edgeCacheDelete(photoCacheKey(route.coupleId, route.photoId)),
+    ]);
 
     const latestId =
       coupleDoc.fields?.latestPhoto?.mapValue?.fields?.id?.stringValue ?? '';
@@ -404,9 +449,12 @@ export async function cleanupCouplePhotos(
           const publicId = buildCouplePhotoPublicId(coupleId, photo.id);
           await destroyAuthenticatedPhoto(cloudinary, publicId).catch(() => false);
         }
-        await deleteCouplePhotoDoc(env, accessToken, coupleId, photo.id).catch(
-          () => false
-        );
+        await Promise.all([
+          deleteCouplePhotoDoc(env, accessToken, coupleId, photo.id).catch(
+            () => false
+          ),
+          edgeCacheDelete(photoCacheKey(coupleId, photo.id)),
+        ]);
       })
     );
   }
