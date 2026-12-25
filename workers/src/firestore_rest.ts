@@ -276,7 +276,7 @@ export async function getDocument(
 export async function deleteDocument(
   env: Env,
   accessToken: string,
-  collection: 'couples' | 'users' | 'inviteCodes',
+  collection: 'couples' | 'users' | 'inviteCodes' | 'broadcasts',
   docId: string
 ): Promise<boolean> {
   if (!isValidDocId(docId)) return false;
@@ -1783,15 +1783,11 @@ export async function listUserPushTargets(
   options?: { pageSize?: number; pageToken?: string }
 ): Promise<{ targets: UserPushTarget[]; nextPageToken: string | null }> {
   const pageSize = Math.min(Math.max(Math.floor(options?.pageSize ?? 50), 1), 200);
-  const params = new URLSearchParams({
-    pageSize: String(pageSize),
-    'mask.fieldPaths': 'fcmTokens',
-  });
-  if (options?.pageToken?.trim()) {
-    params.set('pageToken', options.pageToken.trim());
-  }
+  const query = options?.pageToken?.trim()
+    ? `?pageSize=${pageSize}&pageToken=${encodeURIComponent(options.pageToken.trim())}`
+    : `?pageSize=${pageSize}`;
 
-  const url = `${docBaseUrl(env)}/users?${params.toString()}`;
+  const url = `${docBaseUrl(env)}/users${query}`;
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });

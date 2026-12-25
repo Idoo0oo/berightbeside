@@ -22,6 +22,11 @@ on:
         required: false
         default: false
         type: boolean
+      force:
+        description: 'Kirim ulang walau tag ini sudah pernah dibroadcast'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -45,6 +50,7 @@ jobs:
           INPUT_TITLE: ${{ inputs.title }}
           INPUT_BODY: ${{ inputs.body }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_FORCE: ${{ inputs.force }}
         with:
           script: |
             const secret = (process.env.ADMIN_BROADCAST_SECRET || '').trim();
@@ -71,6 +77,7 @@ jobs:
               ? (process.env.INPUT_BODY || '').trim()
               : (context.payload.release?.body || '').trim();
             const dryRun = isManual && process.env.INPUT_DRY_RUN === 'true';
+            const force = isManual && process.env.INPUT_FORCE === 'true';
 
             let pageToken = undefined;
             let totalTargeted = 0;
@@ -84,6 +91,7 @@ jobs:
                 ...(title ? { title } : {}),
                 ...(body ? { body } : {}),
                 ...(dryRun ? { dryRun: true } : {}),
+                ...(force ? { force: true } : {}),
                 ...(pageToken ? { pageToken } : {}),
               };
 

@@ -2,6 +2,7 @@ import { cacheKeyUrl, edgeCacheGetJson, edgeCachePutJson } from './edge_cache';
 import { sendFcmNotification } from './fcm';
 import {
   claimReleaseBroadcastTag,
+  deleteDocument,
   listUserPushTargets,
   pruneDeviceToken,
   sanitizeBroadcastDocId,
@@ -310,8 +311,11 @@ export async function handleAdminBroadcast(
   const force = payload.force === true;
   const pageToken = payload.pageToken?.trim() || undefined;
 
+  let claimedNewTag = false;
+  let cachedAccessToken: string | null = null;
   try {
     const accessToken = await getGoogleAccessToken(env, GOOGLE_COMBINED_SCOPES);
+    cachedAccessToken = accessToken;
 
     if (!dryRun && !force && !pageToken) {
       const claimed = await claimReleaseBroadcastTag(env, accessToken, releaseTag, {
@@ -326,6 +330,7 @@ export async function handleAdminBroadcast(
           releaseTag,
         });
       }
+      claimedNewTag = true;
     }
 
     // Page size 6 guarantees <= 30 tokens per page (6 users * max 5 tokens)
@@ -410,7 +415,17 @@ export async function handleAdminBroadcast(
       hasMore,
       nextPageToken,
     });
-  } catch {
-    return respond({ error: 'Gagal mengirim broadcast update.' }, 500);
+  } catch (err) {
+    if (claimedNewTag && cachedAccessToken) {
+      await deleteDocument(
+        env,
+        cachedAccessToken,
+        'broadcasts',
+        sanitizeBroadcastDocId(releaseTag)
+      ).catch(() => {});
+    }
+    const detail =
+      err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300);
+    return respond({ error: 'Gagal mengirim broadcast update.', detail }, 500);
   }
 }
