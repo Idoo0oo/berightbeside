@@ -23,6 +23,8 @@ const hasApkUrl = BRB_LINKS.androidApkUrl.trim().length > 0;
           href={BRB_LINKS.webAppUrl}
           target="_blank"
           rel="noopener noreferrer"
+          data-umami-event="click_open_pwa"
+          data-umami-event-source="hero"
           class="chunky-btn chunky-terracotta"
         >
           Buka di Web / iPhone
@@ -32,6 +34,8 @@ const hasApkUrl = BRB_LINKS.androidApkUrl.trim().length > 0;
           href={hasApkUrl ? BRB_LINKS.androidApkUrl : '#cara-pasang'}
           target={hasApkUrl ? '_blank' : undefined}
           rel={hasApkUrl ? 'noopener noreferrer' : undefined}
+          data-umami-event={hasApkUrl ? 'click_download_apk' : undefined}
+          data-umami-event-source={hasApkUrl ? 'hero' : undefined}
           class="chunky-btn chunky-paper"
         >
           {hasApkUrl ? 'Download APK Android' : 'Pakai di Android'}

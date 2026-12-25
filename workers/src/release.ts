@@ -7,6 +7,7 @@ import {
 import { sendFcmNotification } from './fcm';
 import {
   claimReleaseBroadcastTag,
+  countCollectionDocs,
   deleteDocument,
   listUserPushTargets,
   pruneDeviceToken,
@@ -85,6 +86,7 @@ export function sanitizeReleaseSummary(raw: string, maxLen = 150): string {
 interface GitHubAssetLike {
   name?: unknown;
   browser_download_url?: unknown;
+  download_count?: unknown;
 }
 
 interface GitHubReleaseLike {
@@ -438,5 +440,111 @@ export async function handleAdminBroadcast(
     const detail =
       err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300);
     return respond({ error: 'Gagal mengirim broadcast update.', detail }, 500);
+  }
+}
+
+export interface ApkReleaseDownloadStat {
+  tag: string;
+  assetName: string;
+  downloads: number;
+}
+
+export function summarizeGitHubApkDownloads(raw: unknown): {
+  totalDownloads: number;
+  byRelease: ApkReleaseDownloadStat[];
+} {
+  if (!Array.isArray(raw)) {
+    return { totalDownloads: 0, byRelease: [] };
+  }
+  const byRelease: ApkReleaseDownloadStat[] = [];
+  let totalDownloads = 0;
+
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rel = item as GitHubReleaseLike;
+    if (rel.draft === true) continue;
+    const tag = typeof rel.tag_name === 'string' ? rel.tag_name.trim() : '';
+    if (!tag || !Array.isArray(rel.assets)) continue;
+
+    for (const rawAsset of rel.assets) {
+      if (!rawAsset || typeof rawAsset !== 'object') continue;
+      const asset = rawAsset as GitHubAssetLike;
+      const assetName = typeof asset.name === 'string' ? asset.name.trim() : '';
+      if (!assetName.toLowerCase().endsWith('.apk')) continue;
+      const rawCount = Number(asset.download_count ?? 0);
+      const downloads =
+        Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : 0;
+      totalDownloads += downloads;
+      byRelease.push({ tag, assetName, downloads });
+    }
+  }
+
+  return { totalDownloads, byRelease };
+}
+
+export async function handleAdminStats(
+  request: Request,
+  env: Env,
+  corsHeaders: Record<string, string>
+): Promise<Response> {
+  const respond = (payload: Record<string, unknown>, status = 200) =>
+    new Response(JSON.stringify(payload), {
+      status,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        ...corsHeaders,
+      },
+    });
+
+  const expectedSecret = env.ADMIN_BROADCAST_SECRET?.trim() ?? '';
+  if (!expectedSecret) {
+    return respond({ error: 'ADMIN_BROADCAST_SECRET belum dikonfigurasi.' }, 503);
+  }
+
+  const providedSecret = request.headers.get('X-Admin-Secret')?.trim() ?? '';
+  if (!constantTimeEquals(providedSecret, expectedSecret)) {
+    return respond({ error: 'Unauthorized stats.' }, 401);
+  }
+
+  const repo = env.GITHUB_REPO?.trim() || DEFAULT_GITHUB_REPO;
+
+  try {
+    const accessToken = await getGoogleAccessToken(env, GOOGLE_COMBINED_SCOPES);
+    const [users, couples, supporters, feedback, ghResp] = await Promise.all([
+      countCollectionDocs(env, accessToken, 'users'),
+      countCollectionDocs(env, accessToken, 'couples'),
+      countCollectionDocs(env, accessToken, 'supporters'),
+      countCollectionDocs(env, accessToken, 'feedback'),
+      fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'brb-worker/1.0',
+        },
+      }).catch(() => null),
+    ]);
+
+    let apkDownloads: {
+      totalDownloads: number;
+      byRelease: ApkReleaseDownloadStat[];
+    } = { totalDownloads: 0, byRelease: [] };
+
+    if (ghResp && ghResp.ok) {
+      const rawReleases = (await ghResp.json()) as unknown;
+      apkDownloads = summarizeGitHubApkDownloads(rawReleases);
+    } else if (ghResp) {
+      await ghResp.body?.cancel();
+    }
+
+    return respond({
+      ok: true,
+      generatedAt: new Date().toISOString(),
+      app: { users, couples, supporters, feedback },
+      apkDownloads,
+    });
+  } catch (err) {
+    const detail =
+      err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300);
+    return respond({ error: 'Gagal memuat statistik.', detail }, 500);
   }
 }

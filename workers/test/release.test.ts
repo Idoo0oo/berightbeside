@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   cleanReleaseNotes,
   handleAdminBroadcast,
+  handleAdminStats,
   normalizeVersionFromTag,
   parseGitHubReleases,
   resolveAndroidDownloadTarget,
   sanitizeReleaseSummary,
+  summarizeGitHubApkDownloads,
 } from '../src/release';
 import { sanitizeBroadcastDocId } from '../src/firestore_rest';
 import { GOOGLE_JWT_BEARER_GRANT_TYPE } from '../src/google_oauth';
@@ -165,5 +167,49 @@ describe('handleAdminBroadcast guards', () => {
     });
     const resp = await handleAdminBroadcast(req, baseEnv, {});
     expect(resp.status).toBe(400);
+  });
+
+  it('guards /api/admin/stats and summarizes GitHub APK download counts', async () => {
+    const unauthReq = new Request('https://worker.test/api/admin/stats', {
+      method: 'GET',
+      headers: { 'X-Admin-Secret': 'wrong' },
+    });
+    expect((await handleAdminStats(unauthReq, baseEnv, {})).status).toBe(401);
+    expect(
+      (
+        await handleAdminStats(
+          unauthReq,
+          { ...baseEnv, ADMIN_BROADCAST_SECRET: undefined },
+          {}
+        )
+      ).status
+    ).toBe(503);
+
+    const summary = summarizeGitHubApkDownloads([
+      {
+        tag_name: 'v1.1.0',
+        draft: false,
+        assets: [
+          { name: 'brb-v1.1.0.apk', download_count: 14 },
+          { name: 'checksums.txt', download_count: 99 },
+        ],
+      },
+      {
+        tag_name: 'v1.0.0',
+        draft: false,
+        assets: [{ name: 'brb-android.apk', download_count: 8 }],
+      },
+      {
+        tag_name: 'v1.2.0-draft',
+        draft: true,
+        assets: [{ name: 'brb-draft.apk', download_count: 50 }],
+      },
+    ]);
+
+    expect(summary.totalDownloads).toBe(22);
+    expect(summary.byRelease).toEqual([
+      { tag: 'v1.1.0', assetName: 'brb-v1.1.0.apk', downloads: 14 },
+      { tag: 'v1.0.0', assetName: 'brb-android.apk', downloads: 8 },
+    ]);
   });
 });

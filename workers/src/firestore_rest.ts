@@ -1840,6 +1840,45 @@ export async function listUserPushTargets(
   };
 }
 
+export async function countCollectionDocs(
+  env: Env,
+  accessToken: string,
+  collection: 'users' | 'couples' | 'supporters' | 'feedback'
+): Promise<number> {
+  const url = `${docBaseUrl(env)}:runAggregationQuery`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredAggregationQuery: {
+        structuredQuery: {
+          from: [{ collectionId: collection }],
+        },
+        aggregations: [{ alias: 'total', count: {} }],
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Firestore COUNT ${collection} failed (${response.status}): ${errText}`);
+  }
+
+  const rows = (await response.json()) as Array<{
+    result?: {
+      aggregateFields?: {
+        total?: { integerValue?: string };
+      };
+    };
+  }>;
+  const raw = rows[0]?.result?.aggregateFields?.total?.integerValue;
+  const parsed = raw ? Number(raw) : 0;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
 export async function deleteUserAccountPermanently(
   env: Env,
   uid: string

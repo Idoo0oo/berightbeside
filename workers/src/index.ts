@@ -30,6 +30,7 @@ import {
 import { checkRateLimit } from './rate_limit';
 import {
   handleAdminBroadcast,
+  handleAdminStats,
   handleAndroidDownloadRedirect,
   handleAppReleaseGet,
 } from './release';
@@ -147,9 +148,13 @@ export default {
       );
     }
 
-    // Automated release broadcast endpoint (server-to-server via X-Admin-Secret)
+    // Automated release broadcast & admin summary stats (server-to-server via X-Admin-Secret)
     if (request.method === 'POST' && url.pathname === '/api/admin/broadcast') {
       return handleAdminBroadcast(request, env, corsHeaders(request, env));
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/admin/stats') {
+      return handleAdminStats(request, env, corsHeaders(request, env));
     }
 
     // BagiBagi.co Donation Webhook (authenticated via shared BAGIBAGI_WEBHOOK_SECRET)

@@ -8,12 +8,119 @@ interface Props {
 }
 
 const {
-  title = 'brb! — BeRightBeside',
-  description = 'Kirim kabar ke pasangan sekali ketuk, atau kasih tahu lagi sibuk sampai jam berapa. Biar sibuk nggak bikin cemas.',
+  title = 'brb! (BeRightBeside) — Aplikasi Kirim Kabar & Check-In Pasangan',
+  description = 'Aplikasi check-in pasangan gratis tanpa iklan untuk Android dan iPhone. Kirim kabar sekali ketuk, status lagi sibuk dengan ETA, foto polaroid widget Android, dan pet virtual Mochi.',
 } = Astro.props;
 
-const ogImage = new URL('/og-card.png', Astro.site ?? 'https://berightbeside.web.app').toString();
-const canonicalUrl = new URL(Astro.url.pathname, Astro.site ?? 'https://berightbeside.web.app').toString();
+const siteUrl = (Astro.site ?? new URL('https://berightbeside.web.app')).toString().replace(/\/+$/, '');
+const ogImage = new URL('/og-card.png', siteUrl).toString();
+const canonicalUrl = new URL(Astro.url.pathname, siteUrl).toString();
+const umamiWebsiteId = (import.meta.env.PUBLIC_UMAMI_WEBSITE_ID ?? '').trim();
+const umamiScriptUrl =
+  (import.meta.env.PUBLIC_UMAMI_SCRIPT_URL ?? '').trim() ||
+  'https://cloud.umami.is/script.js';
+
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      '@id': `${siteUrl}/#website`,
+      url: `${siteUrl}/`,
+      name: 'brb! (BeRightBeside)',
+      alternateName: ['brb!', 'BeRightBeside'],
+      description,
+      inLanguage: 'id-ID',
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': `${siteUrl}/#app`,
+      name: 'brb! (BeRightBeside)',
+      alternateName: 'BeRightBeside',
+      applicationCategory: 'SocialNetworkingApplication',
+      operatingSystem: 'Android, iOS, Web',
+      inLanguage: 'id-ID',
+      url: `${siteUrl}/`,
+      downloadUrl: BRB_LINKS.androidApkUrl,
+      installUrl: BRB_LINKS.webAppUrl,
+      image: ogImage,
+      description,
+      isAccessibleForFree: true,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'IDR',
+      },
+      featureList: [
+        'Kirim kabar pasangan sekali ketuk (one-tap check-in)',
+        'Status lagi sibuk dengan perkiraan jam selesai (ETA)',
+        'Foto polaroid langsung dari kamera dan widget layar utama Android',
+        'Pengingat lembut dengan pengaturan jam tidur (quiet hours)',
+        'Pet virtual Mochi tanpa streak yang menghukum',
+        'Gratis tanpa iklan dan tanpa pelacak lokasi GPS',
+      ],
+      author: {
+        '@type': 'Person',
+        name: 'Ditto',
+        sameAs: [BRB_LINKS.creatorInstagramUrl, BRB_LINKS.githubUrl],
+      },
+    },
+    {
+      '@type': 'FAQPage',
+      '@id': `${siteUrl}/#faq`,
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Kenapa di iPhone harus dipasang ke layar utama?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Di iOS, notifikasi web baru diizinkan Apple kalau aplikasinya dibuka dari ikon di layar utama lewat Safari ("Add to Home Screen"). Cukup atur sekali aja.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Foto yang dikirim aman nggak?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Aman. Foto disimpan privat dan cuma bisa dibuka oleh kamu dan pasangan yang terhubung. Nggak ada iklan, nggak ada pelacak lokasi GPS.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Bisa dipakai lebih dari dua orang?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Nggak bisa. Satu ruang di brb! memang dibuat khusus buat berdua aja. Kapan pun mau lepas koneksi atau hapus akun permanen, bisa langsung dari Pengaturan.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Apakah aplikasi ini gratis?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Iya, gratis dan nggak ada iklan. Kalau merasa terbantu dan pengen ikut bantu biaya server, ada tombol dukungan sukarela di dalam aplikasi.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Apakah brb! cocok untuk pasangan LDR?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Cocok. Untuk pasangan jarak jauh (LDR) atau yang sama-sama sibuk, brb! membantu saling berkabar lewat tombol sekali ketuk, jadwal sibuk beserta jam selesai, foto kamera langsung, dan dukungan lintas iPhone dan Android.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Apa bedanya brb! dengan Locket atau Widgetable?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'brb! menggabungkan check-in kabar sekali ketuk, status lagi sibuk dengan ETA, foto polaroid widget Android, dan pet virtual Mochi dalam satu aplikasi ringan yang 100% gratis tanpa iklan, tanpa paywall langganan, dan tanpa pelacak lokasi GPS.',
+          },
+        },
+      ],
+    },
+  ],
+};
 ---
 
 <!doctype html>
@@ -23,22 +130,31 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site ?? 'https://berightb
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="robots" content="index, follow" />
     <link rel="canonical" href={canonicalUrl} />
     <link rel="icon" type="image/png" href="/favicon.png" />
 
     <!-- OpenGraph & Social Preview -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="brb! (BeRightBeside)" />
+    <meta property="og:locale" content="id_ID" />
     <meta property="og:url" content={canonicalUrl} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:image" content={ogImage} />
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
 
     <meta name="theme-color" content="#FAF6EE" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1B1614" media="(prefers-color-scheme: dark)" />
+
+    <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />
+
+    {umamiWebsiteId && (
+      <script defer src={umamiScriptUrl} data-website-id={umamiWebsiteId}></script>
+    )}
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

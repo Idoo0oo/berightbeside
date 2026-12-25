@@ -48,7 +48,7 @@ const hasApkUrl = BRB_LINKS.androidApkUrl.trim().length > 0;
         Untuk iPhone (Safari)
       </h3>
       <p class="mt-1.5 text-sm leading-relaxed text-(--ink-muted)">
-        Buka <a href={BRB_LINKS.webAppUrl} target="_blank" rel="noopener noreferrer" class="font-semibold text-(--accent-terracotta) underline">brb.mhmmditto.my.id</a> di Safari, ketuk Share, lalu pilih <strong>"Add to Home Screen"</strong>. Buka dari ikon di layar utama supaya notifikasi bisa aktif.
+        Buka <a href={BRB_LINKS.webAppUrl} target="_blank" rel="noopener noreferrer" data-umami-event="click_open_pwa" data-umami-event-source="how_it_works" class="font-semibold text-(--accent-terracotta) underline">brb.mhmmditto.my.id</a> di Safari, ketuk Share, lalu pilih <strong>"Add to Home Screen"</strong>. Buka dari ikon di layar utama supaya notifikasi bisa aktif.
       </p>
     </div>
 
@@ -64,6 +64,8 @@ const hasApkUrl = BRB_LINKS.androidApkUrl.trim().length > 0;
           href={BRB_LINKS.androidApkUrl}
           target="_blank"
           rel="noopener noreferrer"
+          data-umami-event="click_download_apk"
+          data-umami-event-source="how_it_works"
           class="mt-2.5 inline-block text-sm font-bold text-(--accent-terracotta) underline"
         >
           Download APK Android →
