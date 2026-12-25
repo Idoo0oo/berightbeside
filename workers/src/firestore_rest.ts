@@ -23,10 +23,29 @@ export const FIRESTORE_SCOPE = 'https://www.googleapis.com/auth/datastore';
 
 const SAFE_DOC_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const SAFE_INVITE_CODE_RE = /^[A-Z0-9]{6}$/;
+const SIMPLE_FIELD_SEGMENT_RE = /^[a-zA-Z_][a-zA-Z_0-9]*$/;
 const MAX_FCM_TOKENS_PER_USER = 5;
 
 export function isValidDocId(id: string | undefined): id is string {
   return typeof id === 'string' && SAFE_DOC_ID_RE.test(id);
+}
+
+/**
+ * Formats a dot-separated Firestore REST `fieldPath` so segments starting with
+ * digits (e.g. Firebase UIDs like `56Ke...`) or containing hyphens (e.g. device
+ * keys) are wrapped in backticks per Firestore's PropertyPath grammar.
+ */
+export function formatFirestoreFieldPath(rawPath: string): string {
+  return rawPath
+    .split('.')
+    .map((segment) => {
+      if (SIMPLE_FIELD_SEGMENT_RE.test(segment)) {
+        return segment;
+      }
+      const escaped = segment.replace(/\\/g, '\\\\').replace(/`/g, '\\`');
+      return `\`${escaped}\``;
+    })
+    .join('.');
 }
 
 export interface FirestoreValue {
@@ -316,7 +335,7 @@ export async function patchDocumentFields(
     throw new Error(`Invalid docId for PATCH ${collection}`);
   }
   const maskQuery = fieldPaths
-    .map((p) => `updateMask.fieldPaths=${encodeURIComponent(p)}`)
+    .map((p) => `updateMask.fieldPaths=${encodeURIComponent(formatFirestoreFieldPath(p))}`)
     .join('&');
   const preconditionQuery = expectedUpdateTime
     ? `&currentDocument.updateTime=${encodeURIComponent(expectedUpdateTime)}`
@@ -1134,7 +1153,7 @@ export function buildPhotoUploadCommitBody(
             'pet.vitality',
             'pet.lastInteractionAt',
             'nextNudgeDueAt',
-          ],
+          ].map(formatFirestoreFieldPath),
         },
       },
       {

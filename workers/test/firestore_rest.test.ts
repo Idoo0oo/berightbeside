@@ -7,6 +7,7 @@ import {
   extractFcmTokens,
   extractMemberUids,
   FirestorePreconditionError,
+  formatFirestoreFieldPath,
   isValidDocId,
   normalizeFeedbackCategory,
   parseBagiBagiWebhookPayload,
@@ -235,6 +236,43 @@ describe('Firestore REST parsers', () => {
     expect(serialized).toContain('couples/cpl_1/photos/p_123');
     expect(serialized).toContain('couples/cpl_1/events/ev_123');
     expect(serialized).toContain('nextNudgeDueAt');
+  });
+
+  it('quotes digit-prefixed UIDs and hyphenated device keys in Firestore fieldPaths', () => {
+    expect(formatFirestoreFieldPath('latestPhoto')).toBe('latestPhoto');
+    expect(formatFirestoreFieldPath('members.abc123.lastCheckInAt')).toBe(
+      'members.abc123.lastCheckInAt'
+    );
+    expect(
+      formatFirestoreFieldPath('members.56KeQbMpRacCEmCtBZINYDPa4T12.lastCheckInAt')
+    ).toBe('members.`56KeQbMpRacCEmCtBZINYDPa4T12`.lastCheckInAt');
+    expect(formatFirestoreFieldPath('fcmTokens.android-dev1')).toBe(
+      'fcmTokens.`android-dev1`'
+    );
+
+    const digitUidBody = buildPhotoUploadCommitBody('berightbeside', {
+      coupleId: 'cpl_1',
+      photoId: 'p_999',
+      eventId: 'ev_999',
+      senderUid: '56KeQbMpRacCEmCtBZINYDPa4T12',
+      senderName: 'Bella',
+      caption: '',
+      format: 'jpg',
+      byteSize: 32000,
+      dateKey: '2026-12-25',
+      nowIso: '2026-12-25T16:46:00.000Z',
+      expiresAtIso: '2027-01-01T16:46:00.000Z',
+      nextNudgeDueAtIso: '2026-12-25T18:46:00.000Z',
+    });
+    const coupleWrite = digitUidBody.writes[1] as {
+      updateMask: { fieldPaths: string[] };
+    };
+    expect(coupleWrite.updateMask.fieldPaths).toContain(
+      'members.`56KeQbMpRacCEmCtBZINYDPa4T12`.lastCheckInAt'
+    );
+    expect(coupleWrite.updateMask.fieldPaths).toContain(
+      'members.`56KeQbMpRacCEmCtBZINYDPa4T12`.nudgeLevel'
+    );
   });
 
   it('computes earliest nextNudgeDueAt for indexed Cron queries', () => {
