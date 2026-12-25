@@ -739,6 +739,7 @@ class _AuthenticatedCoupleGateState
               onOpenValidationGate: widget.onOpenValidationGate,
               isLiveSession: true,
               needsPushActivation: !profile.hasPushTokenOnThisDevice,
+              hasExtraMenus: profile.hasExtraMenus,
               uid: uid,
               coupleId: coupleId,
               displayName: profile.displayName,

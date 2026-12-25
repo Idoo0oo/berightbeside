@@ -14,6 +14,7 @@ import 'package:kabar/features/auth/data/auth_repository.dart';
 import 'package:kabar/features/auth/presentation/auth_screen.dart';
 import 'package:kabar/features/home/domain/check_in_models.dart';
 import 'package:kabar/features/home/presentation/home_controller.dart';
+import 'package:kabar/features/home/presentation/home_screen.dart';
 import 'package:kabar/features/home/presentation/widgets/edit_presets_sheet.dart';
 import 'package:kabar/features/onboarding/presentation/device_onboarding_sheet.dart';
 import 'package:kabar/features/onboarding/presentation/notification_setup_screen.dart';
@@ -690,25 +691,25 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     const snapshot = AppReleaseSnapshot(
-      latestVersion: '1.1.0',
-      latestTag: 'v1.1.0',
+      latestVersion: '9.9.0',
+      latestTag: 'v9.9.0',
       publishedAt: '2026-12-25T12:00:00Z',
       apkUrl:
-          'https://github.com/Idoo0oo/berightbeside/releases/download/v1.1.0/brb-v1.1.0.apk',
+          'https://github.com/Idoo0oo/berightbeside/releases/download/v9.9.0/brb-v9.9.0.apk',
       releaseUrl:
-          'https://github.com/Idoo0oo/berightbeside/releases/tag/v1.1.0',
+          'https://github.com/Idoo0oo/berightbeside/releases/tag/v9.9.0',
       releaseNotes: '- Kirim foto jauh lebih cepat\n- Cache lokal di Android',
       releases: [
         ReleaseNoteEntry(
-          version: '1.1.0',
-          tag: 'v1.1.0',
-          name: 'brb! v1.1.0',
+          version: '9.9.0',
+          tag: 'v9.9.0',
+          name: 'brb! v9.9.0',
           publishedAt: '2026-12-25T12:00:00Z',
           notes: '- Kirim foto jauh lebih cepat\n- Cache lokal di Android',
           apkUrl:
-              'https://github.com/Idoo0oo/berightbeside/releases/download/v1.1.0/brb-v1.1.0.apk',
+              'https://github.com/Idoo0oo/berightbeside/releases/download/v9.9.0/brb-v9.9.0.apk',
           releaseUrl:
-              'https://github.com/Idoo0oo/berightbeside/releases/tag/v1.1.0',
+              'https://github.com/Idoo0oo/berightbeside/releases/tag/v9.9.0',
         ),
         ReleaseNoteEntry(
           version: '1.0.0',
@@ -736,10 +737,62 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.text('brb! v1.1.0 udah keluar'), findsOneWidget);
-    expect(find.text('Download update (v1.1.0)'), findsOneWidget);
+    expect(find.text('brb! v9.9.0 udah keluar'), findsOneWidget);
+    expect(find.text('Download update (v9.9.0)'), findsOneWidget);
     expect(find.textContaining('Nggak perlu uninstall versi lama'), findsOneWidget);
     expect(find.text('RIWAYAT VERSI'), findsOneWidget);
     expect(find.text('Nanti aja'), findsOneWidget);
+  });
+
+  testWidgets('Extra mood menu stays hidden by default and renders cleanly when enabled at 375x812',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(375, 812));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    // Hidden for normal users (hasExtraMenus == false)
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: KabarTheme.light(),
+          home: HomeScreen(onOpenValidationGate: () {}),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Lagi sedih / butuh ditemenin'), findsNothing);
+
+    // Shown for flagged accounts (hasExtraMenus == true)
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('extra-menus-enabled'),
+        child: MaterialApp(
+          theme: KabarTheme.dark(),
+          home: HomeScreen(
+            onOpenValidationGate: () {},
+            hasExtraMenus: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    final moodBtn = find.text('Lagi sedih / butuh ditemenin');
+    expect(moodBtn, findsOneWidget);
+
+    await tester.ensureVisible(moodBtn);
+    await tester.tap(moodBtn);
+    await pumpAnim(tester);
+
+    expect(find.text('Lagi gimana rasanya?'), findsOneWidget);
+    expect(find.text('Lagi sedih'), findsOneWidget);
+    expect(find.text('Lagi kecewa'), findsOneWidget);
+    await tester.tap(find.text('Lagi kecewa'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.enterText(
+      find.byType(TextField),
+      'Udah prepare ketemu tapi batal hari ini',
+    );
+    await tester.tap(find.textContaining('Kirim ke'));
+    await pumpAnim(tester);
+    expect(find.textContaining('Sudah dikabari ke'), findsOneWidget);
   });
 }

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kabar/features/home/data/couple_sync_repository.dart';
 import 'package:kabar/features/home/domain/check_in_models.dart';
 import 'package:kabar/features/photos/domain/photo_models.dart';
+import 'package:kabar/shared/widgets/kabar_icon_mapper.dart';
 import 'package:kabar/shared/widgets/mochi_cat_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -455,11 +456,62 @@ class HomeController extends Notifier<HomeState> {
     }
   }
 
+  void sendMoodCheckIn({
+    required String moodLabel,
+    required String defaultPushBody,
+    String? note,
+  }) {
+    final now = DateTime.now();
+    final cleanMood = KabarIconMapper.cleanUiText(moodLabel);
+    final cleanNote = (note != null && note.trim().isNotEmpty)
+        ? KabarIconMapper.cleanUiText(note.trim())
+        : null;
+
+    final event = JournalEvent(
+      id: 'evt-${now.microsecondsSinceEpoch}',
+      actorLabel: 'Kamu',
+      emoji: 'need',
+      text: cleanNote != null ? '$cleanMood: $cleanNote' : cleanMood,
+      timestampLabel: CoupleSyncRepository.formatClock(now),
+    );
+
+    state = state.copyWith(
+      clearMyHeadsUp: true,
+      todayEvents: [event, ...state.todayEvents].take(5).toList(),
+      petMood: PetMood.lonely,
+      petSpeech: 'Udah disampein ya.',
+      clearSyncError: true,
+    );
+
+    final ctx = _liveContext;
+    if (ctx != null) {
+      unawaited(
+        ref
+            .read(coupleSyncRepositoryProvider)
+            .sendMoodCheckIn(
+              coupleId: ctx.coupleId,
+              uid: ctx.uid,
+              displayName: ctx.displayName,
+              moodLabel: cleanMood,
+              defaultPushBody: defaultPushBody,
+              note: cleanNote,
+              partnerEtaAt: state.partnerStatus.etaAt,
+              partnerUpdatedAt: state.partnerStatus.updatedAt,
+            )
+            .catchError((_) {
+          _reportSyncError('Koneksi lagi putus. Kabar belum terkirim, coba lagi ya.');
+        }),
+      );
+    }
+  }
+
   Future<void> addPingPreset({
     required String iconKey,
     required String label,
+    int maxCount = 8,
   }) async {
-    if (state.pingPresets.length >= 8) return;
+    final cap = maxCount.clamp(8, 12);
+    if (state.pingPresets.length >= cap) return;
     final next = [
       ...state.pingPresets,
       PingPreset(

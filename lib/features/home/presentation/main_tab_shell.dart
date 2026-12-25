@@ -14,6 +14,7 @@ class MainTabShell extends ConsumerStatefulWidget {
     required this.onOpenValidationGate,
     this.isLiveSession = false,
     this.needsPushActivation = false,
+    this.hasExtraMenus = false,
     this.uid,
     this.coupleId,
     this.displayName = 'Kamu',
@@ -23,6 +24,7 @@ class MainTabShell extends ConsumerStatefulWidget {
   final VoidCallback onOpenValidationGate;
   final bool isLiveSession;
   final bool needsPushActivation;
+  final bool hasExtraMenus;
   final String? uid;
   final String? coupleId;
   final String displayName;
@@ -70,6 +72,7 @@ class _MainTabShellState extends ConsumerState<MainTabShell> {
                     onOpenSettings: _openSettings,
                     isLiveSession: widget.isLiveSession,
                     needsPushActivation: widget.needsPushActivation,
+                    hasExtraMenus: widget.hasExtraMenus,
                     uid: widget.uid,
                     coupleId: widget.coupleId,
                     displayName: widget.displayName,

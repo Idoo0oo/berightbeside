@@ -6,7 +6,9 @@ import 'package:kabar/shared/widgets/kabar_icon_mapper.dart';
 import 'package:material_ui/material_ui.dart';
 
 class EditPresetsSheet extends ConsumerStatefulWidget {
-  const EditPresetsSheet({super.key});
+  const EditPresetsSheet({super.key, this.maxPingPresets = 8});
+
+  final int maxPingPresets;
 
   @override
   ConsumerState<EditPresetsSheet> createState() => _EditPresetsSheetState();
@@ -27,7 +29,7 @@ class _EditPresetsSheetState extends ConsumerState<EditPresetsSheet> {
     final state = ref.read(homeControllerProvider);
     final isFull = _isBusyTab
         ? state.headsUpPresets.length >= 6
-        : state.pingPresets.length >= 8;
+        : state.pingPresets.length >= widget.maxPingPresets;
     if (isFull) return;
 
     final label = KabarIconMapper.cleanUiText(_labelController.text);
@@ -43,6 +45,7 @@ class _EditPresetsSheetState extends ConsumerState<EditPresetsSheet> {
       await notifier.addPingPreset(
         iconKey: _selectedIconKey,
         label: label,
+        maxCount: widget.maxPingPresets,
       );
     }
     _labelController.clear();
@@ -54,7 +57,7 @@ class _EditPresetsSheetState extends ConsumerState<EditPresetsSheet> {
     final state = ref.watch(homeControllerProvider);
     final isAtLimit = _isBusyTab
         ? state.headsUpPresets.length >= 6
-        : state.pingPresets.length >= 8;
+        : state.pingPresets.length >= widget.maxPingPresets;
 
     return SafeArea(
       top: false,
@@ -99,7 +102,7 @@ class _EditPresetsSheetState extends ConsumerState<EditPresetsSheet> {
                       minHeight: 46,
                       onPressed: () => setState(() => _isBusyTab = false),
                       child: Text(
-                        'Cepat (${state.pingPresets.length}/8)',
+                        'Cepat (${state.pingPresets.length}/${widget.maxPingPresets})',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -198,7 +201,9 @@ class _EditPresetsSheetState extends ConsumerState<EditPresetsSheet> {
                     Flexible(
                       child: Text(
                         isAtLimit
-                            ? (_isBusyTab ? 'Sudah penuh (6/6)' : 'Sudah penuh (8/8)')
+                            ? (_isBusyTab
+                                ? 'Sudah penuh (6/6)'
+                                : 'Sudah penuh (${widget.maxPingPresets}/${widget.maxPingPresets})')
                             : 'Tambah Pilihan',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

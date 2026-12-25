@@ -10,6 +10,7 @@ import 'package:kabar/features/home/domain/check_in_models.dart';
 import 'package:kabar/features/home/presentation/home_controller.dart';
 import 'package:kabar/features/home/presentation/widgets/edit_presets_sheet.dart';
 import 'package:kabar/features/home/presentation/widgets/heads_up_sheet.dart';
+import 'package:kabar/features/home/presentation/widgets/mood_check_in_sheet.dart';
 import 'package:kabar/features/home/presentation/widgets/quick_extend_sheet.dart';
 import 'package:kabar/features/photos/domain/photo_models.dart';
 import 'package:kabar/features/photos/presentation/polaroid_camera_screen.dart';
@@ -31,6 +32,7 @@ class HomeScreen extends ConsumerStatefulWidget {
     this.embeddedInShell = false,
     this.isLiveSession = false,
     this.needsPushActivation = false,
+    this.hasExtraMenus = false,
     this.uid,
     this.coupleId,
     this.displayName = 'Kamu',
@@ -42,6 +44,7 @@ class HomeScreen extends ConsumerStatefulWidget {
   final bool embeddedInShell;
   final bool isLiveSession;
   final bool needsPushActivation;
+  final bool hasExtraMenus;
   final String? uid;
   final String? coupleId;
   final String displayName;
@@ -103,7 +106,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => const EditPresetsSheet(),
+      builder: (_) => EditPresetsSheet(
+        maxPingPresets: widget.hasExtraMenus ? 12 : 8,
+      ),
+    );
+  }
+
+  void _openMoodSheet(BuildContext context, String partnerName) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => MoodCheckInSheet(partnerName: partnerName),
     );
   }
 
@@ -982,6 +995,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ),
                   ],
                 ),
+                if (widget.hasExtraMenus) ...[
+                  const SizedBox(height: 10),
+                  ChunkyPaperButton(
+                    tone: ChunkyTone.blush,
+                    minHeight: 52,
+                    isMediumHaptic: true,
+                    semanticsLabel: 'Kirim kabar kalau lagi sedih atau butuh ditemani',
+                    onPressed: () =>
+                        _openMoodSheet(context, partner.partnerName),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.favorite_border_rounded, size: 18),
+                        SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Lagi sedih / butuh ditemenin',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                     ],
                   ),
                 ),

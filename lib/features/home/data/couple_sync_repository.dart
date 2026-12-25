@@ -19,6 +19,7 @@ class UserProfileData {
     this.coupleId,
     this.activeInviteCode,
     this.hasPushTokenOnThisDevice = false,
+    this.hasExtraMenus = false,
     this.customPings,
     this.customHeadsUp,
     this.nudgePrefs = const UserNudgePreferences(),
@@ -29,6 +30,7 @@ class UserProfileData {
   final String? coupleId;
   final String? activeInviteCode;
   final bool hasPushTokenOnThisDevice;
+  final bool hasExtraMenus;
   final List<PingPreset>? customPings;
   final List<HeadsUpPreset>? customHeadsUp;
   final UserNudgePreferences nudgePrefs;
@@ -207,6 +209,7 @@ class CoupleSyncRepository {
         coupleId: data['coupleId'] as String?,
         activeInviteCode: data['activeInviteCode'] as String?,
         hasPushTokenOnThisDevice: hasTokenForThisDevice,
+        hasExtraMenus: data['extraMenus'] == true,
         customPings: (customPings != null && customPings.isNotEmpty)
             ? customPings
             : null,
@@ -469,6 +472,79 @@ class CoupleSyncRepository {
       body: preset.label,
       action: 'home',
       tag: 'brb-ping-${now.millisecondsSinceEpoch}',
+    );
+  }
+
+  Future<void> sendMoodCheckIn({
+    required String coupleId,
+    required String uid,
+    required String displayName,
+    required String moodLabel,
+    required String defaultPushBody,
+    String? note,
+    DateTime? partnerEtaAt,
+    DateTime? partnerUpdatedAt,
+  }) async {
+    final now = DateTime.now();
+    final nextDue = computeSafeNextNudgeDueAt(
+      myCandidate: now.add(const Duration(hours: 2)),
+      partnerEtaAt: partnerEtaAt,
+      partnerUpdatedAt: partnerUpdatedAt,
+    );
+    final cleanMood = KabarIconMapper.cleanUiText(moodLabel);
+    final cleanNote = (note != null && note.trim().isNotEmpty)
+        ? KabarIconMapper.cleanUiText(note.trim())
+        : null;
+    final trimmedNote = cleanNote != null && cleanNote.length > 120
+        ? cleanNote.substring(0, 120)
+        : cleanNote;
+
+    final coupleRef = _firestore.collection('couples').doc(coupleId);
+    final eventRef = coupleRef.collection('events').doc();
+    final batch = _firestore.batch();
+
+    batch.update(coupleRef, {
+      'members.$uid.displayName': displayName,
+      'members.$uid.mode': 'idle',
+      'members.$uid.statusEmoji': 'need',
+      'members.$uid.statusLabel': cleanMood,
+      'members.$uid.statusNote': trimmedNote,
+      'members.$uid.etaAt': null,
+      'members.$uid.lastCheckInAt': FieldValue.serverTimestamp(),
+      'members.$uid.nudgeLevel': 0,
+      'members.$uid.nudgeReason': null,
+      'members.$uid.lastPing': {
+        'emoji': 'need',
+        'label': cleanMood,
+        'at': FieldValue.serverTimestamp(),
+      },
+      'pet.mood': 'lonely',
+      'pet.vitality': 84,
+      'pet.totalCheckIns': FieldValue.increment(1),
+      'pet.lastInteractionAt': FieldValue.serverTimestamp(),
+      'nextNudgeDueAt': Timestamp.fromDate(nextDue),
+    });
+
+    batch.set(eventRef, {
+      'actorUid': uid,
+      'actorName': displayName,
+      'type': 'mood',
+      'emoji': 'need',
+      'text': trimmedNote != null ? '$cleanMood: $trimmedNote' : cleanMood,
+      'etaAt': null,
+      'dateKey': todayDateKey(now),
+      'expiresAt': Timestamp.fromDate(now.add(const Duration(days: 7))),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+
+    await batch.commit();
+
+    await _notifyPartner(
+      coupleId: coupleId,
+      title: '$displayName ${cleanMood.toLowerCase()} 🤍',
+      body: trimmedNote ?? defaultPushBody,
+      action: 'home',
+      tag: 'brb-mood-${now.millisecondsSinceEpoch}',
     );
   }
 
