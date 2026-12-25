@@ -22,7 +22,9 @@ import {
   cleanupCoupleSubcollections,
   handlePhotoDelete,
   handlePhotoGet,
+  handlePhotoPreviewGet,
   handlePhotoUpload,
+  parsePhotoPreviewRoute,
   parsePhotoRoute,
 } from './photos';
 import { checkRateLimit } from './rate_limit';
@@ -198,6 +200,29 @@ export default {
       } catch {
         return jsonResponse(request, env, { error: 'Gagal menyimpan dukungan.' }, 500);
       }
+    }
+
+    // Short-lived HMAC-signed photo preview endpoint for Android FCM & Chrome PWA notifications
+    const photoPreviewRoute = parsePhotoPreviewRoute(url.pathname);
+    if (photoPreviewRoute && request.method === 'GET') {
+      const clientIp =
+        request.headers.get('CF-Connecting-IP')?.trim() || 'anon';
+      const rl = await checkRateLimit({
+        bucket: 'photo_preview',
+        key: clientIp,
+        limit: 60,
+        windowSeconds: 60,
+      });
+      if (!rl.allowed) {
+        return new Response(JSON.stringify({ error: 'Terlalu banyak permintaan.' }), {
+          status: 429,
+          headers: {
+            'Content-Type': 'application/json',
+            'Retry-After': String(rl.retryAfterSeconds),
+          },
+        });
+      }
+      return handlePhotoPreviewGet(request, env, ctx, photoPreviewRoute);
     }
 
     // Authenticated photo read & delete endpoints (strictly member-only, Edge-cached on GET)

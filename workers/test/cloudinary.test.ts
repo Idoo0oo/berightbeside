@@ -6,7 +6,12 @@ import {
   MAX_PHOTO_BYTES,
   signCloudinaryParams,
 } from '../src/cloudinary';
-import { parsePhotoRoute } from '../src/photos';
+import {
+  parsePhotoPreviewRoute,
+  parsePhotoRoute,
+  signPhotoPreviewUrl,
+  verifyPhotoPreviewSignature,
+} from '../src/photos';
 
 describe('cloudinary security & signing helpers', () => {
   it('validates authentic JPEG magic bytes and rejects oversized payloads', () => {
@@ -97,5 +102,66 @@ describe('cloudinary security & signing helpers', () => {
     expect(parsePhotoRoute('/api/photos/..%2Fadmin/p_123')).toBeNull();
     expect(parsePhotoRoute('/api/photos/cpl_abc/p_123/extra')).toBeNull();
     expect(parsePhotoRoute('/api/photos/upload')).toBeNull();
+  });
+
+  it('signs and verifies short-lived HMAC notification photo preview URLs', async () => {
+    const secret = 'preview_test_secret_abc';
+    const nowSec = 1766700000;
+    const signedUrl = await signPhotoPreviewUrl({
+      workerOrigin: 'https://kabar-worker.berightbeside.workers.dev',
+      secret,
+      coupleId: 'cpl_123',
+      photoId: 'p_999',
+      nowSec,
+      ttlSeconds: 3600,
+    });
+
+    expect(signedUrl).toBeDefined();
+    const parsed = new URL(signedUrl!);
+    expect(parsePhotoPreviewRoute(parsed.pathname)).toEqual({
+      coupleId: 'cpl_123',
+      photoId: 'p_999',
+    });
+
+    const exp = parsed.searchParams.get('exp');
+    const sig = parsed.searchParams.get('sig');
+    expect(exp).toBe(String(nowSec + 3600));
+    expect(sig).toMatch(/^[a-f0-9]{64}$/);
+
+    // Valid within TTL
+    expect(
+      await verifyPhotoPreviewSignature({
+        secret,
+        coupleId: 'cpl_123',
+        photoId: 'p_999',
+        expParam: exp,
+        sigParam: sig,
+        nowSec: nowSec + 1800,
+      })
+    ).toBe('ok');
+
+    // Rejected if photoId or coupleId is tampered
+    expect(
+      await verifyPhotoPreviewSignature({
+        secret,
+        coupleId: 'cpl_123',
+        photoId: 'p_other',
+        expParam: exp,
+        sigParam: sig,
+        nowSec: nowSec + 100,
+      })
+    ).toBe('invalid');
+
+    // Rejected as expired after 1 hour
+    expect(
+      await verifyPhotoPreviewSignature({
+        secret,
+        coupleId: 'cpl_123',
+        photoId: 'p_999',
+        expParam: exp,
+        sigParam: sig,
+        nowSec: nowSec + 3601,
+      })
+    ).toBe('expired');
   });
 });

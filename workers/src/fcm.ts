@@ -32,12 +32,18 @@ export async function sendFcmNotification(
       ? `${appOrigin}/?action=update`
       : `${appOrigin}/`;
 
+  const safeImageUrl =
+    payload.imageUrl && payload.imageUrl.startsWith('https://')
+      ? payload.imageUrl
+      : undefined;
+
   const mergedData: Record<string, string> = {
     ...(payload.extraData ?? {}),
     title: payload.title,
     body: payload.body,
     action,
     tag,
+    ...(safeImageUrl ? { imageUrl: safeImageUrl } : {}),
   };
 
   // Web/iOS PWA stays data-only so native SW 'push' listener reliably calls showNotification()
@@ -54,6 +60,7 @@ export async function sendFcmNotification(
           tag,
           sound: 'default',
           channel_id: ANDROID_NOTIFICATION_CHANNEL_ID,
+          ...(safeImageUrl ? { image: safeImageUrl } : {}),
         },
       },
       webpush: {

@@ -14,6 +14,7 @@ self.addEventListener('push', (event) => {
   let body = 'Ada kabar baru nih 🤍';
   let action = 'home';
   let tag = `brb-${Date.now()}`;
+  let imageUrl = '';
 
   if (event.data) {
     try {
@@ -24,6 +25,9 @@ self.addEventListener('push', (event) => {
       body = notif.body || data.body || body;
       action = data.action || action;
       tag = data.tag || tag;
+      if (typeof data.imageUrl === 'string' && data.imageUrl.startsWith('https://')) {
+        imageUrl = data.imageUrl;
+      }
     } catch {
       const text = event.data.text();
       if (text) body = text;
@@ -32,15 +36,21 @@ self.addEventListener('push', (event) => {
 
   // iOS Safari WebKit requires showNotification() inside event.waitUntil() on every push.
   // renotify: true guarantees consecutive alerts still buzz even when reusing a tag.
+  // `image` renders rich photo previews in Chrome/Edge PWA and is safely ignored by iOS WebKit.
+  const notifOptions = {
+    body,
+    icon: '/icons/Icon-192.png',
+    badge: '/icons/Icon-192.png',
+    tag,
+    renotify: true,
+    data: { action },
+  };
+  if (imageUrl) {
+    notifOptions.image = imageUrl;
+  }
+
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: '/icons/Icon-192.png',
-      badge: '/icons/Icon-192.png',
-      tag,
-      renotify: true,
-      data: { action },
-    })
+    self.registration.showNotification(title, notifOptions)
   );
 });
 

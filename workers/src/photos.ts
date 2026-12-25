@@ -40,6 +40,8 @@ import type { Env } from './types';
 
 const PHOTO_EDGE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days (photoId is immutable)
 const COUPLE_MEMBERS_TTL_SECONDS = 60;
+export const PHOTO_PREVIEW_TTL_SECONDS = 60 * 60; // 1 hour
+const PREVIEW_DOMAIN_SEPARATOR = 'brb-photo-preview-v1';
 
 export interface ParsedPhotoRoute {
   coupleId: string;
@@ -53,6 +55,113 @@ export function parsePhotoRoute(pathname: string): ParsedPhotoRoute | null {
   const photoId = decodeURIComponent(match[2]);
   if (!isValidDocId(coupleId) || !isValidDocId(photoId)) return null;
   return { coupleId, photoId };
+}
+
+export function parsePhotoPreviewRoute(pathname: string): ParsedPhotoRoute | null {
+  const match = /^\/api\/photos\/preview\/([^/]+)\/([^/]+)$/.exec(pathname);
+  if (!match) return null;
+  const coupleId = decodeURIComponent(match[1]);
+  const photoId = decodeURIComponent(match[2]);
+  if (!isValidDocId(coupleId) || !isValidDocId(photoId)) return null;
+  return { coupleId, photoId };
+}
+
+function getPreviewSigningSecret(env: Env): string {
+  return (
+    env.PHOTO_PREVIEW_SECRET?.trim() ||
+    env.CLOUDINARY_API_SECRET?.trim() ||
+    ''
+  );
+}
+
+function constantTimeHexEquals(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export async function computePhotoPreviewSignature(params: {
+  secret: string;
+  coupleId: string;
+  photoId: string;
+  expSec: number;
+}): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(params.secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const message = `${PREVIEW_DOMAIN_SEPARATOR}:${params.coupleId}:${params.photoId}:${params.expSec}`;
+  const sigBuf = await crypto.subtle.sign('HMAC', key, encoder.encode(message));
+  const bytes = new Uint8Array(sigBuf);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+export async function signPhotoPreviewUrl(params: {
+  workerOrigin: string;
+  secret: string;
+  coupleId: string;
+  photoId: string;
+  nowSec?: number;
+  ttlSeconds?: number;
+}): Promise<string | undefined> {
+  const cleanOrigin = params.workerOrigin.trim().replace(/\/+$/, '');
+  if (!cleanOrigin.startsWith('https://') || !params.secret) return undefined;
+  const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);
+  const ttl = Math.max(
+    60,
+    Math.min(PHOTO_PREVIEW_TTL_SECONDS, Math.floor(params.ttlSeconds ?? PHOTO_PREVIEW_TTL_SECONDS))
+  );
+  const expSec = nowSec + ttl;
+  const sig = await computePhotoPreviewSignature({
+    secret: params.secret,
+    coupleId: params.coupleId,
+    photoId: params.photoId,
+    expSec,
+  });
+  return `${cleanOrigin}/api/photos/preview/${encodeURIComponent(params.coupleId)}/${encodeURIComponent(params.photoId)}?exp=${expSec}&sig=${sig}`;
+}
+
+export async function verifyPhotoPreviewSignature(params: {
+  secret: string;
+  coupleId: string;
+  photoId: string;
+  expParam: string | null;
+  sigParam: string | null;
+  nowSec?: number;
+}): Promise<'ok' | 'expired' | 'invalid'> {
+  if (!params.secret || !params.expParam || !params.sigParam) return 'invalid';
+  if (!/^\d{10,12}$/.test(params.expParam)) return 'invalid';
+  if (!/^[a-f0-9]{64}$/.test(params.sigParam)) return 'invalid';
+
+  const expSec = Number(params.expParam);
+  const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(expSec) || expSec <= 0) return 'invalid';
+  if (expSec > nowSec + PHOTO_PREVIEW_TTL_SECONDS + 300) return 'invalid';
+
+  const expectedSig = await computePhotoPreviewSignature({
+    secret: params.secret,
+    coupleId: params.coupleId,
+    photoId: params.photoId,
+    expSec,
+  });
+  if (!constantTimeHexEquals(params.sigParam, expectedSig)) {
+    return 'invalid';
+  }
+  if (nowSec > expSec) {
+    return 'expired';
+  }
+  return 'ok';
 }
 
 function generateRandomId(prefix: string, nowMs = Date.now()): string {
@@ -218,6 +327,17 @@ export async function handlePhotoUpload(
 
         const pushTitle = `${senderName} kirim foto`;
         const pushBody = caption || 'Ketuk buat lihat.';
+        const previewSecret = getPreviewSigningSecret(env);
+        const workerOrigin = new URL(request.url).origin;
+        const previewImageUrl = previewSecret
+          ? await signPhotoPreviewUrl({
+              workerOrigin,
+              secret: previewSecret,
+              coupleId,
+              photoId,
+              ttlSeconds: PHOTO_PREVIEW_TTL_SECONDS,
+            }).catch(() => undefined)
+          : undefined;
         const results = await Promise.all(
           delivery.tokenEntries.map(async (entry) => ({
             entry,
@@ -227,6 +347,7 @@ export async function handlePhotoUpload(
               body: pushBody,
               action: 'photo',
               tag: `brb-photo-${photoId}`,
+              imageUrl: previewImageUrl,
               extraData: {
                 type: 'photo',
                 coupleId,
@@ -277,6 +398,116 @@ export async function handlePhotoUpload(
     }
     console.error('Photo upload failed:', err);
     return json({ error: 'Belum berhasil kirim foto. Coba lagi sebentar ya.' }, 502);
+  }
+}
+
+export async function handlePhotoPreviewGet(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  route: ParsedPhotoRoute
+): Promise<Response> {
+  const errJson = (message: string, status: number) =>
+    new Response(JSON.stringify({ error: message }), {
+      status,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'private, no-store',
+        'X-Robots-Tag': 'noindex, nofollow',
+      },
+    });
+
+  const secret = getPreviewSigningSecret(env);
+  if (!secret) {
+    return errJson('Preview foto belum tersedia.', 503);
+  }
+
+  const reqUrl = new URL(request.url);
+  const verdict = await verifyPhotoPreviewSignature({
+    secret,
+    coupleId: route.coupleId,
+    photoId: route.photoId,
+    expParam: reqUrl.searchParams.get('exp'),
+    sigParam: reqUrl.searchParams.get('sig'),
+  });
+  if (verdict === 'expired') {
+    return errJson('Preview foto sudah kedaluwarsa.', 410);
+  }
+  if (verdict !== 'ok') {
+    return errJson('Tautan preview tidak valid.', 403);
+  }
+
+  const securityHeaders: Record<string, string> = {
+    'Cache-Control': 'private, no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'X-Content-Type-Options': 'nosniff',
+  };
+
+  // Fast path: serve straight from Cloudflare Edge Cache warmed on upload
+  const cacheUrl = photoCacheKey(route.coupleId, route.photoId);
+  const cachedResp = await edgeCacheGetBinary(cacheUrl);
+  if (cachedResp) {
+    return new Response(cachedResp.body, {
+      status: 200,
+      headers: {
+        'Content-Type': cachedResp.headers.get('Content-Type') ?? 'image/jpeg',
+        'X-Brb-Cache': 'HIT',
+        ...securityHeaders,
+      },
+    });
+  }
+
+  const cloudinary = getCloudinaryConfig(env);
+  if (!cloudinary) {
+    return errJson('Preview foto belum tersedia.', 503);
+  }
+
+  // Verify photo doc still exists in Firestore so deleted photos return 404 even on cold colos
+  const accessToken = await getGoogleAccessToken(env, GOOGLE_COMBINED_SCOPES);
+  const photoDoc = await getCouplePhotoDoc(
+    env,
+    accessToken,
+    route.coupleId,
+    route.photoId
+  );
+  if (!photoDoc) {
+    return errJson('Foto tidak ditemukan.', 404);
+  }
+
+  const rawFormat = photoDoc.fields?.format?.stringValue;
+  const format: SupportedImageFormat = rawFormat === 'webp' ? 'webp' : 'jpg';
+  const publicId = buildCouplePhotoPublicId(route.coupleId, route.photoId);
+
+  try {
+    const upstream = await fetchAuthenticatedPhoto(cloudinary, {
+      publicId,
+      format,
+    });
+    if (!upstream.ok) {
+      return errJson('Foto tidak tersedia.', 404);
+    }
+
+    const bodyBuffer = await upstream.arrayBuffer();
+    const contentType = contentTypeForFormat(format);
+    ctx.waitUntil(
+      edgeCachePutBinary(
+        cacheUrl,
+        bodyBuffer,
+        contentType,
+        PHOTO_EDGE_CACHE_TTL_SECONDS
+      )
+    );
+
+    return new Response(bodyBuffer, {
+      status: 200,
+      headers: {
+        'Content-Type': contentType,
+        'X-Brb-Cache': 'MISS',
+        ...securityHeaders,
+      },
+    });
+  } catch {
+    return errJson('Gagal mengambil preview foto.', 502);
   }
 }
 

@@ -11,6 +11,7 @@ export interface Env {
   CLOUDINARY_CLOUD_NAME?: string;
   CLOUDINARY_API_KEY?: string;
   CLOUDINARY_API_SECRET?: string;
+  PHOTO_PREVIEW_SECRET?: string;
 }
 
 export type NudgeIntensity = 'gentle' | 'normal' | 'firm';
@@ -21,6 +22,7 @@ export interface FcmNotificationPayload {
   body: string;
   action?: 'home' | 'extend' | 'photo' | 'update';
   tag?: string;
+  imageUrl?: string;
   extraData?: Record<string, string>;
 }
 
