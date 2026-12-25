@@ -1,3 +1,5 @@
+import 'package:kabar/core/config/app_release_info.dart';
+
 class AppConfig {
   const AppConfig._();
 
@@ -11,7 +13,7 @@ class AppConfig {
     defaultValue: '',
   );
 
-  static const String appVersionLabel = 'brb! v1.0';
+  static const String appVersionLabel = AppReleaseInfo.displayVersion;
   static const String donationUrl = 'https://bagibagi.co/mhmmditto';
   static const String creatorInstagramHandle = 'mhmmdittoo._';
   static const String creatorInstagramUrl = 'https://instagram.com/mhmmdittoo._';

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kabar/core/config/app_release_info.dart';
 import 'package:kabar/core/theme/kabar_theme.dart';
+import 'package:kabar/core/utils/app_diagnostic_log.dart';
 import 'package:kabar/core/utils/boot_metrics.dart';
 import 'package:kabar/features/auth/data/auth_repository.dart';
 import 'package:kabar/features/auth/presentation/auth_screen.dart';
@@ -19,6 +22,8 @@ import 'package:kabar/features/photos/data/android_widget_sync.dart';
 import 'package:kabar/features/photos/data/photo_repository.dart';
 import 'package:kabar/features/photos/domain/photo_models.dart';
 import 'package:kabar/features/photos/presentation/polaroid_viewer_sheet.dart';
+import 'package:kabar/features/settings/data/app_update_repository.dart';
+import 'package:kabar/features/settings/presentation/update_changelog_sheet.dart';
 import 'package:kabar/features/validation/presentation/validation_gate_screen.dart';
 import 'package:kabar/shared/providers/theme_mode_provider.dart';
 import 'package:kabar/shared/widgets/chunky_paper_button.dart';
@@ -66,6 +71,7 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
   bool _extendSheetOpened = false;
   bool _pendingExtendDeepLink = false;
   bool _pendingPhotoDeepLink = false;
+  bool _pendingUpdateDeepLink = false;
   PolaroidPhoto? _pendingPhotoFromPush;
   bool _isDeepLinkSheetOpen = false;
   bool _homeIsReady = false;
@@ -75,6 +81,7 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
   String? _syncedUserUid;
   String? _initialWebVersion;
   bool _updatePromptShown = false;
+  bool _autoUpdateCheckScheduled = false;
   String _lastObservedDateKey = CoupleSyncRepository.todayDateKey();
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _foregroundMsgSub;
@@ -91,10 +98,13 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
       _showValidationGate = true;
     }
     _disposeSwActionListener = listenServiceWorkerActions((action) {
+      AppDiagnosticLog.instance.record('PUSH', 'SW action diterima: $action');
       if (action == 'extend') {
         _triggerExtendSheet();
       } else if (action == 'photo') {
         _triggerLatestPhotoViewer();
+      } else if (action == 'update') {
+        _triggerUpdateSheet();
       }
     });
     _widgetClickSub = listenAndroidWidgetClicks((uri) {
@@ -114,25 +124,53 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
     unawaited(_captureInitialWebVersion());
   }
 
+  String? _extractVersionFromWebJson(String? rawJson) {
+    if (rawJson == null || rawJson.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is Map && decoded['version'] != null) {
+        return decoded['version'].toString().trim();
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _captureInitialWebVersion() async {
+    if (!kIsWeb) return;
     _initialWebVersion = await fetchDeployedWebVersion();
+    final deployedSemVer = _extractVersionFromWebJson(_initialWebVersion);
+    if (deployedSemVer != null &&
+        AppReleaseInfo.isNewerVersion(
+          deployedSemVer,
+          AppReleaseInfo.currentVersion,
+        )) {
+      AppDiagnosticLog.instance.record(
+        'UPDATE',
+        'PWA bundle lama terdeteksi: server=$deployedSemVer, lokal=${AppReleaseInfo.currentVersion}',
+      );
+      if (_homeIsReady && !_updatePromptShown) {
+        _updatePromptShown = true;
+        _openUpdateSheetModal(forceWebReloadAvailable: true, isAutoPrompt: true);
+      }
+    }
   }
 
   Future<void> _checkWebPwaUpdate() async {
-    if (_updatePromptShown || _initialWebVersion == null) return;
+    if (!kIsWeb || _updatePromptShown) return;
     final latest = await fetchDeployedWebVersion();
-    if (!mounted || latest == null || latest == _initialWebVersion) return;
+    if (!mounted || latest == null) return;
+    final deployedSemVer = _extractVersionFromWebJson(latest);
+    final versionChanged =
+        (_initialWebVersion != null && latest != _initialWebVersion) ||
+        (deployedSemVer != null &&
+            AppReleaseInfo.isNewerVersion(
+              deployedSemVer,
+              AppReleaseInfo.currentVersion,
+            ));
+    if (!versionChanged) return;
     _updatePromptShown = true;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 10),
-        content: const Text('Versi baru brb! sudah tersedia.'),
-        action: SnackBarAction(
-          label: 'Muat ulang',
-          onPressed: reloadWebApp,
-        ),
-      ),
-    );
+    AppDiagnosticLog.instance.record('UPDATE', 'Versi baru PWA tersedia.');
+    _openUpdateSheetModal(forceWebReloadAvailable: true, isAutoPrompt: true);
   }
 
   Future<void> _loadOnboardingFlags() async {
@@ -183,6 +221,7 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
 
     // ignore: deprecated_member_use
     _tokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((token) {
+      AppDiagnosticLog.instance.record('PUSH', 'FCM token diperbarui.');
       final uid = ref.read(authRepositoryProvider).currentUser?.uid;
       if (uid != null && token.isNotEmpty) {
         unawaited(
@@ -193,6 +232,15 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
 
     _foregroundMsgSub = FirebaseMessaging.onMessage.listen((message) {
       if (!mounted) return;
+      final action = (message.data['action'] ?? 'home').toString();
+      AppDiagnosticLog.instance.record('PUSH', 'Push masuk foreground (action=$action).');
+      if (action == 'update') {
+        _openUpdateSheetModal(
+          forceWebReloadAvailable: kIsWeb,
+          isAutoPrompt: true,
+        );
+        return;
+      }
       final title = message.notification?.title ?? message.data['title'] ?? 'brb!';
       final body = message.notification?.body ?? message.data['body'] ?? '';
       ScaffoldMessenger.of(context).showSnackBar(
@@ -202,12 +250,15 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
 
     // Android background notification tap deep-link
     _openedAppMsgSub = FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      if (message.data['action'] == 'extend') {
+      final action = message.data['action'];
+      if (action == 'extend') {
         _triggerExtendSheet();
-      } else if (message.data['action'] == 'photo') {
+      } else if (action == 'photo') {
         _triggerLatestPhotoViewer(
           directPhoto: _parsePhotoFromMessage(message),
         );
+      } else if (action == 'update') {
+        _triggerUpdateSheet();
       }
     });
 
@@ -215,12 +266,15 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
     unawaited(
       FirebaseMessaging.instance.getInitialMessage().then((message) {
         if (!mounted || message == null) return;
-        if (message.data['action'] == 'extend') {
+        final action = message.data['action'];
+        if (action == 'extend') {
           _triggerExtendSheet();
-        } else if (message.data['action'] == 'photo') {
+        } else if (action == 'photo') {
           _triggerLatestPhotoViewer(
             directPhoto: _parsePhotoFromMessage(message),
           );
+        } else if (action == 'update') {
+          _triggerUpdateSheet();
         }
       }),
     );
@@ -262,6 +316,50 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
     _openLatestPhotoViewerModal(directPhoto: directPhoto);
   }
 
+  void _triggerUpdateSheet() {
+    if (!_homeIsReady) {
+      _pendingUpdateDeepLink = true;
+      return;
+    }
+    _openUpdateSheetModal(
+      forceWebReloadAvailable: kIsWeb,
+      isAutoPrompt: true,
+    );
+  }
+
+  void _openUpdateSheetModal({
+    AppReleaseSnapshot? snapshot,
+    bool forceWebReloadAvailable = false,
+    bool isAutoPrompt = false,
+  }) {
+    if (_isDeepLinkSheetOpen) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isDeepLinkSheetOpen) return;
+      _isDeepLinkSheetOpen = true;
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => UpdateChangelogSheet(
+          initialSnapshot: snapshot,
+          isAutoPrompt: isAutoPrompt,
+          forceWebReloadAvailable: forceWebReloadAvailable,
+        ),
+      ).whenComplete(() {
+        _isDeepLinkSheetOpen = false;
+      });
+    });
+  }
+
+  Future<void> _runAutoUpdateCheck() async {
+    if (_autoUpdateCheckScheduled) return;
+    _autoUpdateCheckScheduled = true;
+    final snapshot =
+        await ref.read(appUpdateRepositoryProvider).checkForAutoPrompt();
+    if (!mounted || snapshot == null || _updatePromptShown) return;
+    _updatePromptShown = true;
+    _openUpdateSheetModal(snapshot: snapshot, isAutoPrompt: true);
+  }
+
   void _openExtendSheetModal() {
     if (_isDeepLinkSheetOpen) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -299,6 +397,7 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
 
   void _onReadyHome() {
     _homeIsReady = true;
+    AppDiagnosticLog.instance.record('APP', 'Masuk ruang utama.');
     unawaited(ref.read(coupleSyncRepositoryProvider).prewarmWorker());
     if (_pendingExtendDeepLink) {
       _pendingExtendDeepLink = false;
@@ -312,23 +411,44 @@ class _KabarRootShellState extends ConsumerState<_KabarRootShell>
       _openLatestPhotoViewerModal(directPhoto: direct);
       return;
     }
-    if (_extendSheetOpened) return;
-    final env = detectBootEnvironment();
-    if (env.initialAction == 'extend') {
-      _extendSheetOpened = true;
-      clearInitialActionFromUrl();
-      _openExtendSheetModal();
-    } else if (env.initialAction == 'photo') {
-      _extendSheetOpened = true;
-      clearInitialActionFromUrl();
-      _openLatestPhotoViewerModal();
+    if (_pendingUpdateDeepLink) {
+      _pendingUpdateDeepLink = false;
+      _openUpdateSheetModal(
+        forceWebReloadAvailable: kIsWeb,
+        isAutoPrompt: true,
+      );
+      return;
     }
+    if (!_extendSheetOpened) {
+      final env = detectBootEnvironment();
+      if (env.initialAction == 'extend') {
+        _extendSheetOpened = true;
+        clearInitialActionFromUrl();
+        _openExtendSheetModal();
+        return;
+      } else if (env.initialAction == 'photo') {
+        _extendSheetOpened = true;
+        clearInitialActionFromUrl();
+        _openLatestPhotoViewerModal();
+        return;
+      } else if (env.initialAction == 'update') {
+        _extendSheetOpened = true;
+        clearInitialActionFromUrl();
+        _openUpdateSheetModal(
+          forceWebReloadAvailable: kIsWeb,
+          isAutoPrompt: true,
+        );
+        return;
+      }
+    }
+    unawaited(_runAutoUpdateCheck());
   }
 
   void _onLeaveHome() {
     _homeIsReady = false;
     _pendingExtendDeepLink = false;
     _pendingPhotoDeepLink = false;
+    _pendingUpdateDeepLink = false;
     _pendingPhotoFromPush = null;
     ref.read(homeControllerProvider.notifier).bindLiveContext(null);
     ref.read(photoRepositoryProvider).clearMemoryCache();

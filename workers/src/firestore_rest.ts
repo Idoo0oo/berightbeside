@@ -306,7 +306,7 @@ export async function deleteOwnedInviteCode(
 export async function patchDocumentFields(
   env: Env,
   accessToken: string,
-  collection: 'couples' | 'users' | 'inviteCodes' | 'supporters',
+  collection: 'couples' | 'users' | 'inviteCodes' | 'supporters' | 'broadcasts',
   docId: string,
   fieldPaths: string[],
   fields: Record<string, FirestoreValue>,
@@ -1700,6 +1700,129 @@ export async function getUserFcmTokensByUid(
   const accessToken = await getGoogleAccessToken(env, GOOGLE_COMBINED_SCOPES);
   const userDoc = await getDocument(env, accessToken, 'users', uid);
   return userDoc ? extractFcmTokens(userDoc) : [];
+}
+
+export interface UserPushTarget {
+  uid: string;
+  deviceKey: string;
+  token: string;
+}
+
+export function sanitizeBroadcastDocId(releaseTag: string): string {
+  const cleaned = releaseTag
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, '_')
+    .slice(0, 80);
+  return cleaned || 'release';
+}
+
+export async function claimReleaseBroadcastTag(
+  env: Env,
+  accessToken: string,
+  releaseTag: string,
+  metadata: { title: string; body: string }
+): Promise<boolean> {
+  const docId = sanitizeBroadcastDocId(releaseTag);
+  const url = `${docBaseUrl(env)}/broadcasts?documentId=${encodeURIComponent(docId)}`;
+  const nowIso = new Date().toISOString();
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      fields: {
+        releaseTag: { stringValue: releaseTag.trim().slice(0, 64) },
+        title: { stringValue: metadata.title.slice(0, 120) },
+        body: { stringValue: metadata.body.slice(0, 240) },
+        createdAt: { timestampValue: nowIso },
+      },
+    }),
+  });
+
+  if (response.status === 409) {
+    await response.body?.cancel();
+    return false;
+  }
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Firestore claim broadcast failed (${response.status}): ${errText}`);
+  }
+  await response.body?.cancel();
+  return true;
+}
+
+export async function updateReleaseBroadcastStats(
+  env: Env,
+  accessToken: string,
+  releaseTag: string,
+  stats: { sent: number; failed: number; pruned: number; hasMore: boolean }
+): Promise<void> {
+  const docId = sanitizeBroadcastDocId(releaseTag);
+  await patchDocumentFields(
+    env,
+    accessToken,
+    'broadcasts',
+    docId,
+    ['sent', 'failed', 'pruned', 'hasMore', 'completedAt'],
+    {
+      sent: { integerValue: String(stats.sent) },
+      failed: { integerValue: String(stats.failed) },
+      pruned: { integerValue: String(stats.pruned) },
+      hasMore: { booleanValue: stats.hasMore },
+      completedAt: { timestampValue: new Date().toISOString() },
+    }
+  );
+}
+
+export async function listUserPushTargets(
+  env: Env,
+  accessToken: string,
+  options?: { pageSize?: number; pageToken?: string }
+): Promise<{ targets: UserPushTarget[]; nextPageToken: string | null }> {
+  const pageSize = Math.min(Math.max(Math.floor(options?.pageSize ?? 50), 1), 200);
+  const params = new URLSearchParams({
+    pageSize: String(pageSize),
+    'mask.fieldPaths': 'fcmTokens',
+  });
+  if (options?.pageToken?.trim()) {
+    params.set('pageToken', options.pageToken.trim());
+  }
+
+  const url = `${docBaseUrl(env)}/users?${params.toString()}`;
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Firestore LIST users failed (${response.status}): ${errText}`);
+  }
+
+  const data = (await response.json()) as {
+    documents?: FirestoreDocument[];
+    nextPageToken?: string;
+  };
+
+  const seenTokens = new Set<string>();
+  const targets: UserPushTarget[] = [];
+
+  for (const doc of data.documents ?? []) {
+    const uid = extractDocId(doc.name);
+    if (!isValidDocId(uid)) continue;
+    for (const entry of extractFcmTokenEntries(doc)) {
+      if (seenTokens.has(entry.token)) continue;
+      seenTokens.add(entry.token);
+      targets.push({ uid, deviceKey: entry.deviceKey, token: entry.token });
+    }
+  }
+
+  return {
+    targets,
+    nextPageToken: data.nextPageToken?.trim() || null,
+  };
 }
 
 export async function deleteUserAccountPermanently(

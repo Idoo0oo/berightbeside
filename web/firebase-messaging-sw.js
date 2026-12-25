@@ -52,6 +52,8 @@ self.addEventListener('notificationclick', (event) => {
       ? '/?action=extend'
       : action === 'photo'
       ? '/?action=photo'
+      : action === 'update'
+      ? '/?action=update'
       : '/';
 
   event.waitUntil(
@@ -61,7 +63,10 @@ self.addEventListener('notificationclick', (event) => {
         for (const client of windowClients) {
           if ('focus' in client) {
             // Avoid full 3MB cold-reload when the PWA is already open — message it directly!
-            if ((action === 'extend' || action === 'photo') && 'postMessage' in client) {
+            if (
+              (action === 'extend' || action === 'photo' || action === 'update') &&
+              'postMessage' in client
+            ) {
               client.postMessage({ type: 'brb-action', action });
             }
             return client.focus();

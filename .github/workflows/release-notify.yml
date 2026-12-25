@@ -1,0 +1,124 @@
+name: Notify Users on Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag versi (misal v1.1.0)'
+        required: true
+        type: string
+      title:
+        description: 'Judul notif (opsional, kosongkan untuk default)'
+        required: false
+        type: string
+      body:
+        description: 'Ringkasan update singkat (opsional)'
+        required: false
+        type: string
+      dry_run:
+        description: 'Coba simulasi tanpa kirim push sungguhan'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-notify-${{ github.event.release.tag_name || inputs.release_tag || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  broadcast:
+    name: Broadcast Update Notification
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.release.draft == false && github.event.release.prerelease == false) }}
+    steps:
+      - name: Send release push via Worker
+        uses: actions/github-script@v7
+        env:
+          WORKER_URL: ${{ vars.KABAR_WORKER_URL || 'https://kabar-worker.berightbeside.workers.dev' }}
+          ADMIN_BROADCAST_SECRET: ${{ secrets.ADMIN_BROADCAST_SECRET }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_TITLE: ${{ inputs.title }}
+          INPUT_BODY: ${{ inputs.body }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        with:
+          script: |
+            const secret = (process.env.ADMIN_BROADCAST_SECRET || '').trim();
+            if (!secret) {
+              core.setFailed('ADMIN_BROADCAST_SECRET belum diset di GitHub Repository Secrets.');
+              return;
+            }
+
+            const workerUrl = (process.env.WORKER_URL || '').replace(/\/+$/, '');
+            const isManual = context.eventName === 'workflow_dispatch';
+            const releaseTag = isManual
+              ? (process.env.INPUT_RELEASE_TAG || '').trim()
+              : (context.payload.release?.tag_name || '').trim();
+
+            if (!releaseTag) {
+              core.setFailed('releaseTag kosong.');
+              return;
+            }
+
+            const title = isManual
+              ? (process.env.INPUT_TITLE || '').trim()
+              : '';
+            const body = isManual
+              ? (process.env.INPUT_BODY || '').trim()
+              : (context.payload.release?.body || '').trim();
+            const dryRun = isManual && process.env.INPUT_DRY_RUN === 'true';
+
+            let pageToken = undefined;
+            let totalTargeted = 0;
+            let totalSent = 0;
+            let totalFailed = 0;
+            let totalPruned = 0;
+
+            for (let page = 0; page < 40; page += 1) {
+              const payload = {
+                releaseTag,
+                ...(title ? { title } : {}),
+                ...(body ? { body } : {}),
+                ...(dryRun ? { dryRun: true } : {}),
+                ...(pageToken ? { pageToken } : {}),
+              };
+
+              const resp = await fetch(`${workerUrl}/api/admin/broadcast`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Admin-Secret': secret,
+                },
+                body: JSON.stringify(payload),
+              });
+
+              const data = await resp.json().catch(() => ({}));
+              if (!resp.ok) {
+                core.setFailed(`Broadcast gagal (HTTP ${resp.status}): ${JSON.stringify(data)}`);
+                return;
+              }
+
+              if (data.skipped) {
+                core.info(`Broadcast dilewati (${data.reason}) untuk ${releaseTag}.`);
+                return;
+              }
+
+              totalTargeted += Number(data.targeted || 0);
+              totalSent += Number(data.sent || 0);
+              totalFailed += Number(data.failed || 0);
+              totalPruned += Number(data.pruned || 0);
+
+              if (!data.hasMore || !data.nextPageToken) {
+                break;
+              }
+              pageToken = data.nextPageToken;
+            }
+
+            core.info(
+              `Broadcast ${dryRun ? '(DRY RUN) ' : ''}selesai untuk ${releaseTag}: ` +
+              `targeted=${totalTargeted}, sent=${totalSent}, failed=${totalFailed}, pruned=${totalPruned}`
+            );

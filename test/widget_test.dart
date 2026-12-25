@@ -6,8 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image/image.dart' as img;
 import 'package:kabar/app.dart';
+import 'package:kabar/core/config/app_release_info.dart';
 import 'package:kabar/core/theme/kabar_palette.dart';
 import 'package:kabar/core/theme/kabar_theme.dart';
+import 'package:kabar/core/utils/app_diagnostic_log.dart';
 import 'package:kabar/features/auth/data/auth_repository.dart';
 import 'package:kabar/features/auth/presentation/auth_screen.dart';
 import 'package:kabar/features/home/domain/check_in_models.dart';
@@ -25,6 +27,7 @@ import 'package:kabar/features/settings/presentation/about_support_screen.dart';
 import 'package:kabar/features/settings/presentation/feedback_sheet.dart';
 import 'package:kabar/features/settings/presentation/privacy_terms_sheet.dart';
 import 'package:kabar/features/settings/presentation/settings_screen.dart';
+import 'package:kabar/features/settings/presentation/update_changelog_sheet.dart';
 import 'package:kabar/features/validation/data/push_validation_service.dart';
 import 'package:kabar/shared/widgets/brb_brand_mark.dart';
 import 'package:kabar/shared/widgets/chunky_paper_button.dart';
@@ -203,12 +206,14 @@ void main() {
     expect(find.text('Tegas'), findsOneWidget);
     expect(find.text('Sistem'), findsOneWidget);
     expect(find.text('Tentang & Dukung brb!'), findsOneWidget);
+    expect(find.text('Update & Riwayat Versi'), findsOneWidget);
     expect(find.text('Kirim Masukan'), findsOneWidget);
     expect(find.text('Privasi & Ketentuan'), findsOneWidget);
     expect(find.textContaining('QUIET HOURS'), findsNothing);
     expect(find.textContaining('Diagnostik Push'), findsNothing);
 
-    final versionFinder = find.text('brb! v1.0 · BeRightBeside');
+    final versionFinder =
+        find.text('${AppReleaseInfo.displayVersion} · BeRightBeside');
     await tester.ensureVisible(versionFinder);
     for (var i = 0; i < 5; i++) {
       await tester.tap(versionFinder);
@@ -650,5 +655,91 @@ void main() {
       if (pose != null) seenPoses.add(pose);
     }
     expect(seenPoses.length, MochiPose.values.length);
+  });
+
+  test('AppReleaseInfo.isNewerVersion compares SemVer numerically', () {
+    expect(AppReleaseInfo.isNewerVersion('1.1.0', '1.0.0'), isTrue);
+    expect(AppReleaseInfo.isNewerVersion('v1.10.0', '1.2.0'), isTrue);
+    expect(AppReleaseInfo.isNewerVersion('1.0.1', '1.0.0'), isTrue);
+    expect(AppReleaseInfo.isNewerVersion('1.0.0', '1.0.0'), isFalse);
+    expect(AppReleaseInfo.isNewerVersion('0.9.9', '1.0.0'), isFalse);
+  });
+
+  test('AppDiagnosticLog masks sensitive tokens/emails and caps at 50 entries', () {
+    final log = AppDiagnosticLog.instance;
+    log.clear();
+    log.record(
+      'AUTH',
+      'User user@example.com with Bearer eyJhbGciOiJIUzI1NiJ9.abcdef12345678901234567890',
+    );
+    expect(log.entries, hasLength(1));
+    expect(log.entries.first.message.contains('user@example.com'), isFalse);
+    expect(log.entries.first.message.contains('eyJhbGci'), isFalse);
+    expect(log.entries.first.message, contains('[email]'));
+
+    for (var i = 0; i < 60; i++) {
+      log.record('SYNC', 'Tick $i');
+    }
+    expect(log.entries.length, AppDiagnosticLog.maxEntries);
+    log.clear();
+  });
+
+  testWidgets('UpdateChangelogSheet renders update guide & release history with 0 overflow at 375x812',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(375, 812));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    const snapshot = AppReleaseSnapshot(
+      latestVersion: '1.1.0',
+      latestTag: 'v1.1.0',
+      publishedAt: '2026-12-25T12:00:00Z',
+      apkUrl:
+          'https://github.com/Idoo0oo/berightbeside/releases/download/v1.1.0/brb-v1.1.0.apk',
+      releaseUrl:
+          'https://github.com/Idoo0oo/berightbeside/releases/tag/v1.1.0',
+      releaseNotes: '- Kirim foto jauh lebih cepat\n- Cache lokal di Android',
+      releases: [
+        ReleaseNoteEntry(
+          version: '1.1.0',
+          tag: 'v1.1.0',
+          name: 'brb! v1.1.0',
+          publishedAt: '2026-12-25T12:00:00Z',
+          notes: '- Kirim foto jauh lebih cepat\n- Cache lokal di Android',
+          apkUrl:
+              'https://github.com/Idoo0oo/berightbeside/releases/download/v1.1.0/brb-v1.1.0.apk',
+          releaseUrl:
+              'https://github.com/Idoo0oo/berightbeside/releases/tag/v1.1.0',
+        ),
+        ReleaseNoteEntry(
+          version: '1.0.0',
+          tag: 'v1.0.0',
+          name: 'brb! v1.0.0',
+          publishedAt: '2026-12-24',
+          notes: '- Rilis perdana brb!',
+          releaseUrl: AppReleaseInfo.githubReleasesUrl,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: KabarTheme.light(),
+          home: const Scaffold(
+            body: UpdateChangelogSheet(
+              initialSnapshot: snapshot,
+              isAutoPrompt: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('brb! v1.1.0 udah keluar'), findsOneWidget);
+    expect(find.text('Download update (v1.1.0)'), findsOneWidget);
+    expect(find.textContaining('Nggak perlu uninstall versi lama'), findsOneWidget);
+    expect(find.text('RIWAYAT VERSI'), findsOneWidget);
+    expect(find.text('Nanti aja'), findsOneWidget);
   });
 }

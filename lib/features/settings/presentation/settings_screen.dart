@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kabar/core/config/app_release_info.dart';
 import 'package:kabar/core/theme/kabar_palette.dart';
 import 'package:kabar/core/theme/kabar_theme.dart';
 import 'package:kabar/features/auth/data/auth_repository.dart';
@@ -7,9 +8,11 @@ import 'package:kabar/features/home/domain/check_in_models.dart';
 import 'package:kabar/features/home/presentation/home_controller.dart';
 import 'package:kabar/features/onboarding/presentation/device_onboarding_sheet.dart';
 import 'package:kabar/features/pairing/data/pairing_repository.dart';
+import 'package:kabar/features/settings/data/app_update_repository.dart';
 import 'package:kabar/features/settings/presentation/about_support_screen.dart';
 import 'package:kabar/features/settings/presentation/feedback_sheet.dart';
 import 'package:kabar/features/settings/presentation/privacy_terms_sheet.dart';
+import 'package:kabar/features/settings/presentation/update_changelog_sheet.dart';
 import 'package:kabar/shared/providers/theme_mode_provider.dart';
 import 'package:kabar/shared/widgets/chunky_paper_button.dart';
 import 'package:kabar/shared/widgets/dashed_divider.dart';
@@ -827,6 +830,58 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             },
                           ),
                           Divider(height: 1, color: palette.borderInk),
+                          Builder(
+                            builder: (ctx) {
+                              final releaseAsync =
+                                  ref.watch(latestReleaseProvider);
+                              final snap = releaseAsync.asData?.value;
+                              final hasUpdate = snap?.hasUpdate ?? false;
+                              return _SettingsListRow(
+                                icon: Icons.system_update_alt_rounded,
+                                label: 'Update & Riwayat Versi',
+                                trailingBadge: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: hasUpdate
+                                        ? palette.accentTerracotta
+                                            .withValues(alpha: 0.16)
+                                        : palette.bgElevated,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: hasUpdate
+                                          ? palette.accentTerracotta
+                                          : palette.borderInk,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    hasUpdate
+                                        ? 'v${snap!.latestVersion}'
+                                        : 'v${AppReleaseInfo.currentVersion}',
+                                    style: KabarTheme.monoStamp(
+                                      ctx,
+                                      fontSize: 10,
+                                      color: hasUpdate
+                                          ? palette.accentTerracotta
+                                          : palette.inkMuted,
+                                    ),
+                                  ),
+                                ),
+                                onTap: () {
+                                  showModalBottomSheet<void>(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    builder: (_) => UpdateChangelogSheet(
+                                      initialSnapshot: snap,
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                          Divider(height: 1, color: palette.borderInk),
                           _SettingsListRow(
                             icon: Icons.chat_bubble_outline_rounded,
                             label: 'Kirim Masukan',
@@ -935,7 +990,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             vertical: 8,
                           ),
                           child: Text(
-                            'brb! v1.0 · BeRightBeside',
+                            '${AppReleaseInfo.displayVersion} · BeRightBeside',
                             style: KabarTheme.monoStamp(
                               context,
                               fontSize: 11,
@@ -961,11 +1016,13 @@ class _SettingsListRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.trailingBadge,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+  final Widget? trailingBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -989,6 +1046,11 @@ class _SettingsListRow extends StatelessWidget {
                     ),
               ),
             ),
+            if (trailingBadge != null) ...[
+              const SizedBox(width: 8),
+              trailingBadge!,
+              const SizedBox(width: 4),
+            ],
             Icon(
               Icons.chevron_right_rounded,
               size: 19,

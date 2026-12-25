@@ -26,6 +26,7 @@ import {
   parsePhotoRoute,
 } from './photos';
 import { checkRateLimit } from './rate_limit';
+import { handleAdminBroadcast, handleAppReleaseGet } from './release';
 import type { Env } from './types';
 
 const ALLOWED_ORIGINS = new Set([
@@ -123,6 +124,10 @@ export default {
       });
     }
 
+    if (request.method === 'GET' && url.pathname === '/api/app-release') {
+      return handleAppReleaseGet(env, corsHeaders(request, env));
+    }
+
     if (!hasFirebaseSecrets(env)) {
       return jsonResponse(
         request,
@@ -130,6 +135,11 @@ export default {
         { error: 'Firebase secrets belum diset di Cloudflare Worker.' },
         500
       );
+    }
+
+    // Automated release broadcast endpoint (server-to-server via X-Admin-Secret)
+    if (request.method === 'POST' && url.pathname === '/api/admin/broadcast') {
+      return handleAdminBroadcast(request, env, corsHeaders(request, env));
     }
 
     // BagiBagi.co Donation Webhook (authenticated via shared BAGIBAGI_WEBHOOK_SECRET)

@@ -28,6 +28,8 @@ export async function sendFcmNotification(
       ? `${appOrigin}/?action=extend`
       : action === 'photo'
       ? `${appOrigin}/?action=photo`
+      : action === 'update'
+      ? `${appOrigin}/?action=update`
       : `${appOrigin}/`;
 
   const mergedData: Record<string, string> = {

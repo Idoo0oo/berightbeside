@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/app_config.dart';
+import '../../../core/config/app_release_info.dart';
 import '../../../core/theme/kabar_palette.dart';
 import '../../../core/theme/kabar_theme.dart';
+import '../../../core/utils/app_diagnostic_log.dart';
 import '../../../core/utils/boot_metrics.dart';
 import '../../../shared/providers/theme_mode_provider.dart';
 import '../../../shared/widgets/chunky_paper_button.dart';
@@ -77,6 +79,10 @@ class _ValidationGateScreenState extends ConsumerState<ValidationGateScreen> {
   Future<void> _handleRequestPermission() async {
     setState(() => _isRequestingPermission = true);
     final result = await widget.service.requestPermissionAndToken();
+    AppDiagnosticLog.instance.record(
+      'PUSH',
+      'Izin notif: granted=${result.isGranted}, hasToken=${result.fcmToken != null}',
+    );
     if (!mounted) return;
     setState(() {
       _isRequestingPermission = false;
@@ -91,12 +97,28 @@ class _ValidationGateScreenState extends ConsumerState<ValidationGateScreen> {
     if (token == null || token.isEmpty) return;
     setState(() => _isSendingPush = true);
     final result = await widget.service.sendSelfTestPush(fcmToken: token);
+    AppDiagnosticLog.instance.record(
+      'PUSH',
+      'Tes push: success=${result.success}',
+    );
     if (!mounted) return;
     setState(() {
       _isSendingPush = false;
       _statusMessage = result.message;
       _isSuccessStatus = result.success;
     });
+  }
+
+  Future<void> _copyDiagnosticLog() async {
+    final text = AppDiagnosticLog.instance.exportText(
+      appVersion: AppReleaseInfo.displayVersion,
+      platformLabel: _envInfo.platformLabel,
+    );
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Log sesi disalin.')),
+    );
   }
 
   Future<void> _copyToken() async {
@@ -377,6 +399,72 @@ class _ValidationGateScreenState extends ConsumerState<ValidationGateScreen> {
                   ),
                   const SizedBox(height: 14),
                   const DashedDivider(),
+                  const SizedBox(height: 14),
+                  PaperCard(
+                    padding: const EdgeInsets.all(14),
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: AppDiagnosticLog.instance.revision,
+                      builder: (ctx, _, _) {
+                        final logs = AppDiagnosticLog.instance.entries;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'LOG SESI (${logs.length}/${AppDiagnosticLog.maxEntries})',
+                                    style:
+                                        Theme.of(ctx).textTheme.labelSmall,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _copyDiagnosticLog,
+                                  child: const Text('Salin'),
+                                ),
+                                if (logs.isNotEmpty)
+                                  TextButton(
+                                    onPressed: AppDiagnosticLog.instance.clear,
+                                    child: const Text('Bersihkan'),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Container(
+                              constraints: const BoxConstraints(maxHeight: 160),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: palette.bgPaper,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: palette.borderInk,
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: logs.isEmpty
+                                  ? Text(
+                                      'Belum ada catatan di sesi ini. Tanpa token penuh, email, atau isi pesan.',
+                                      style: Theme.of(ctx).textTheme.bodySmall,
+                                    )
+                                  : SingleChildScrollView(
+                                      child: SelectableText(
+                                        logs
+                                            .reversed
+                                            .map((e) => e.formatLine())
+                                            .join('\n'),
+                                        style: KabarTheme.monoStamp(
+                                          ctx,
+                                          fontSize: 11,
+                                          color: palette.inkMuted,
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
                   const SizedBox(height: 14),
                   ChunkyPaperButton(
                     tone: ChunkyTone.paper,

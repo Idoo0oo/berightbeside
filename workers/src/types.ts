@@ -6,6 +6,8 @@ export interface Env {
   ALLOWED_ORIGIN?: string;
   ADMIN_UID?: string;
   BAGIBAGI_WEBHOOK_SECRET?: string;
+  ADMIN_BROADCAST_SECRET?: string;
+  GITHUB_REPO?: string;
   CLOUDINARY_CLOUD_NAME?: string;
   CLOUDINARY_API_KEY?: string;
   CLOUDINARY_API_SECRET?: string;
@@ -17,7 +19,7 @@ export interface FcmNotificationPayload {
   token: string;
   title: string;
   body: string;
-  action?: 'home' | 'extend' | 'photo';
+  action?: 'home' | 'extend' | 'photo' | 'update';
   tag?: string;
   extraData?: Record<string, string>;
 }
