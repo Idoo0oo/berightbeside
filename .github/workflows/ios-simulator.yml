@@ -1,0 +1,57 @@
+name: iOS Simulator Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Runner.app
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Tulis firebase_options.dart dari secret
+        env:
+          FIREBASE_OPTIONS_B64: ${{ secrets.FIREBASE_OPTIONS_B64 }}
+        run: |
+          if [ -z "$FIREBASE_OPTIONS_B64" ]; then
+            echo "::error::Secret FIREBASE_OPTIONS_B64 belum diisi."
+            exit 1
+          fi
+          echo "$FIREBASE_OPTIONS_B64" | base64 --decode > lib/firebase_options.dart
+          if ! grep -q "iosBundleId" lib/firebase_options.dart; then
+            echo "::error::firebase_options.dart belum punya konfigurasi iOS. Jalankan flutterfire configure lagi."
+            exit 1
+          fi
+
+      - name: Siapkan folder ios/
+        run: bash tool/setup_ios.sh
+
+      - name: Build untuk simulator
+        env:
+          KABAR_WORKER_URL: ${{ vars.KABAR_WORKER_URL || 'https://kabar-worker.berightbeside.workers.dev' }}
+        run: |
+          flutter pub get
+          flutter build ios --simulator --debug --dart-define=KABAR_WORKER_URL="$KABAR_WORKER_URL"
+
+      - name: Zip Runner.app
+        run: ditto -c -k --keepParent build/ios/iphonesimulator/Runner.app Runner-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brb-ios-simulator
+          path: Runner-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: folder-ios
+          path: ios/

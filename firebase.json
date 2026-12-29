@@ -116,6 +116,7 @@
           "projectId": "berightbeside",
           "configurations": {
             "android": "1:773511791902:android:10cd4d068f95e60e30350f",
+            "ios": "1:773511791902:ios:ead9d12cdca970e230350f",
             "web": "1:773511791902:web:c6e66c9aabe9377e30350f"
           }
         }

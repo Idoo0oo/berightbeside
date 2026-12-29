@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 class ReleaseNoteEntry {
   const ReleaseNoteEntry({
     required this.version,
@@ -57,7 +58,10 @@ class AppReleaseSnapshot {
   final List<ReleaseNoteEntry> releases;
   final bool isFromFallback;
 
-  bool get hasUpdate => AppReleaseInfo.isNewerVersion(
+  // Rilis saat ini hanya berupa APK, jadi app iOS native tidak ditawari update.
+  bool get hasUpdate =>
+      !(!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) &&
+      AppReleaseInfo.isNewerVersion(
         latestVersion,
         AppReleaseInfo.currentVersion,
       );

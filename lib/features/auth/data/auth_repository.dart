@@ -25,7 +25,11 @@ class AuthRepository {
   FirebaseFirestore get _firestore => FirebaseFirestore.instance;
 
   static String currentDeviceKey() {
-    if (!kIsWeb) return 'android_apk';
+    if (!kIsWeb) {
+      return defaultTargetPlatform == TargetPlatform.iOS
+          ? 'ios_app'
+          : 'android_apk';
+    }
     final env = detectBootEnvironment();
     if (env.isIosBrowser) return 'ios_pwa';
     if (env.isAndroidBrowser) return 'android_pwa';
@@ -99,9 +103,12 @@ class AuthRepository {
       }
     }
 
-    // Native Android Google Sign-In via google_sign_in v7+
+    // Native Google Sign-In (Android & iOS) via google_sign_in v7+
     if (!_googleSignInInitialized) {
       await GoogleSignIn.instance.initialize(
+        clientId: defaultTargetPlatform == TargetPlatform.iOS
+            ? Firebase.app().options.iosClientId
+            : null,
         serverClientId: _googleWebServerClientId,
       );
       _googleSignInInitialized = true;

@@ -94,7 +94,11 @@ class _UpdateChangelogSheetState extends ConsumerState<UpdateChangelogSheet> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final showUpdate = _snapshot.hasUpdate || widget.forceWebReloadAvailable;
-    final platformText = kIsWeb ? 'Web PWA' : 'Android APK';
+    final platformText = kIsWeb
+        ? 'Web PWA'
+        : defaultTargetPlatform == TargetPlatform.iOS
+            ? 'iOS'
+            : 'Android APK';
 
     return SafeArea(
       top: false,
