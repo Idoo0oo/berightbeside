@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/images/brb_logo_light.png" alt="brb! BeRightBeside" width="180">
+  <img src="assets/images/brb_logo_dark.png" alt="brb! BeRightBeside" width="180">
 
   <h1>Biar sibuk nggak bikin cemas.</h1>
 
